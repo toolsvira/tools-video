@@ -1,18 +1,33 @@
 {
   "id": "./",
-  "name": "Tools Video",
-  "short_name": "Tools Video",
-  "description": "Ambil frame terakhir dari video scene, langsung di perangkatmu.",
+  "name": "ClipperKu",
+  "short_name": "ClipperKu",
+  "description": "Potong bagian lucu video YouTube dan ambil frame dari video scene.",
   "lang": "id",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0D1016",
-  "theme_color": "#0D1016",
+  "background_color": "#121216",
+  "theme_color": "#121216",
   "icons": [
-    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

@@ -1,6 +1,8 @@
 'use strict';
+/* ===== CONFIG: ganti alamat ini dengan alamat Worker Cloudflare kamu ===== */
+const WORKER = 'https://clipperku.absenvijaya.workers.dev';
 /* Tools Video: ambil frame dari video, semuanya di perangkat (tanpa server). */
-const FPS = 24;          // dipakai untuk geser 1 frame
+let FPS = 30;            // diganti otomatis sesuai video
 const EPS = 0.01;        // jarak dari ujung video supaya yang terambil memang frame paling akhir
 const $ = id => document.getElementById(id);
 const el = {};
@@ -10,6 +12,14 @@ let durasi = 0, tCari = 0, urlVideo = '', urlHasil = '', namaDasar = 'video', na
 const akhir = () => tCari >= durasi - EPS - 1e-6;
 
 /* ---------- bantu ---------- */
+/* getar seperti CapCut: Android bergetar; iPhone/iPad (tidak bisa bergetar) dapat bunyi tik kecil */
+let aCtx = null;
+const audioCtx = () => aCtx || (aCtx = new (window.AudioContext || window.webkitAudioContext)());
+function getar(ms = 10, elKedip) {
+  if (navigator.vibrate) navigator.vibrate(ms);
+  else try { const c = audioCtx(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = 1800; g.gain.setValueAtTime(0.05, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.03); o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.035); } catch (e) {}
+  if (elKedip) { elKedip.classList.remove('kedip'); void elKedip.offsetWidth; elKedip.classList.add('kedip'); }
+}
 const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60); return m + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
 const frameSiap = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 function pesan(teks) { clearTimeout(tToast); el.toast.textContent = teks; el.toast.hidden = false; tToast = setTimeout(() => el.toast.hidden = true, 3200); }
@@ -72,6 +82,7 @@ async function bukaVideo(file) {
     if (!isFinite(el.v.duration) || el.v.duration <= 0 || !el.v.videoWidth) throw new Error('kosong');
     durasi = el.v.duration;
     namaDasar = file.name.replace(/\.[^.]+$/, '').replace(/[^\w\-]+/g, '_').slice(0, 40) || 'video';
+    FPS = await ukurFps();
     await cari(durasi);          // tampilkan frame paling akhir lebih dulu
     el.drop.hidden = el.privasi.hidden = true;
     el.panelVideo.hidden = false;
@@ -170,7 +181,32 @@ function putar() {
     v.play().catch(() => galat('Video tidak bisa diputar di sini, tapi frame tetap bisa diambil.'));
   } else v.pause();
 }
-const geserFrame = arah => { el.v.pause(); cari(tCari + arah / FPS).then(segarkan).catch(() => {}); };
+/* ukur fps asli video (Chrome/Android punya requestVideoFrameCallback) */
+async function ukurFps() {
+  const v = el.v; if (!v.requestVideoFrameCallback) return 30;
+  const t = []; let id;
+  const cb = (now, m) => { t.push(m.mediaTime); if (t.length < 8) id = v.requestVideoFrameCallback(cb); };
+  try { v.currentTime = 0; id = v.requestVideoFrameCallback(cb); await v.play(); await new Promise(r => setTimeout(r, 600)); } catch (e) {}
+  v.pause(); if (id) v.cancelVideoFrameCallback(id);
+  const d = t.slice(1).map((x, i) => x - t[i]).filter(x => x > 0.005 && x < 0.2).sort((a, b) => a - b);
+  const f = d.length ? Math.round(1 / d[d.length >> 1]) : 30; return f >= 10 && f <= 120 ? f : 30;
+}
+let sedangGeser = false;
+async function geserFrame(arah) {
+  if (sedangGeser || !durasi) return; sedangGeser = true; el.v.pause();
+  try {
+    const awal = el.v.currentTime; await cari(awal + arah / FPS);
+    if (Math.abs(el.v.currentTime - awal) < 0.5 / FPS) await cari(awal + arah * 1.5 / FPS);  // kalau mendarat di frame yang sama
+    tCari = Math.min(el.v.currentTime, durasi); getar(8); segarkan();
+  } catch (e) {} finally { sedangGeser = false; }
+}
+/* tahan tombol = jalan terus */
+function tahan(btn, fn) {
+  let t1 = 0, t2 = 0; const stop = () => { clearTimeout(t1); clearInterval(t2); };
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); fn(); t1 = setTimeout(() => t2 = setInterval(fn, 110), 380); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => btn.addEventListener(n, stop));
+  btn.addEventListener('click', e => { if (e.detail === 0) fn(); });   // keyboard
+}
 
 /* ---------- pasang kejadian ---------- */
 el.btnPilih.onclick = () => el.berkas.click();
@@ -179,8 +215,8 @@ el.btnReset.onclick = reset;
 el.btnAmbil.onclick = ambil;
 el.btnSimpan.onclick = simpan;
 el.btnPlay.onclick = el.v.onclick = putar;
-el.btnMundur.onclick = () => geserFrame(-1);
-el.btnMaju.onclick = () => geserFrame(1);
+tahan(el.btnMundur, () => geserFrame(-1));
+tahan(el.btnMaju, () => geserFrame(1));
 el.btnFull.onclick = () => { const v = el.v; (v.requestFullscreen || v.webkitEnterFullscreen || (() => {})).call(v); };
 el.rng.oninput = () => {
   el.v.pause();
@@ -227,3 +263,702 @@ window.addEventListener('appinstalled', () => { el.btnPasang.hidden = true; el.i
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
+
+/* =====================================================================
+   CLIPPERKU: tempel link YouTube, tandai bagian, kasih efek, jadi MP4 9:16.
+   ===================================================================== */
+const FF = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/', FU = 'https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js', FC = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/';
+const W = 720, H = 1280, POTONG = 8 * 1024 * 1024, MAKS = 250 * 1024 * 1024;
+const EFEK = { none: 'Tanpa efek', freeze: 'Freeze + Zoom', ulang: 'Ulang 3x', lambat: 'Lambat', putus: 'Potong mendadak' };
+const SUARA = { dum: 'Dum dum dum', jangkrik: 'Jangkrik', bruh: 'Bruh', diam: 'Tanpa suara' };
+const c = {}; ['btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
+let pin = '', player = null, vid = '', bag = [], mulai = null, gabung = true, ff = null, hasilUrl = [], sibukProses = false;
+try { pin = localStorage.getItem('ck_pin') || ''; } catch (e) {}
+
+const galatC = t => { c.errClip.textContent = t; c.errClip.hidden = !t; };
+let tLama = 0;
+function status(t, p) {
+  c.status.hidden = !t; c.statusTeks.textContent = t || '';
+  if (p != null) c.pita.style.width = Math.round(p * 100) + '%';
+  clearTimeout(tLama); if (t) tLama = setTimeout(() => c.statusTeks.textContent = t + ' Masih diproses, mohon tunggu sebentar.', 8000);
+}
+const fmt1 = t => { const m = Math.floor(t / 60); return m + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
+const esc = s => String(s).replace(/[&<>"']/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[k]));
+
+/* ---------- pindah layar: beranda / clipper / edit / frame ---------- */
+const V = { home: $('vHome'), clip: $('vClip'), edit: $('vEdit'), frame: $('vFrame') }, JUDUL = { clip: 'Clipper', edit: 'Edit Video', frame: 'Ambil Frame' };
+function bukaLayar(k) {
+  Object.entries(V).forEach(([n, e]) => e.hidden = n !== k);
+  $('btnKembali').hidden = k === 'home'; $('logo').style.display = k === 'home' ? '' : 'none';
+  $('judul').innerHTML = k === 'home' ? 'Clipper<span class="aksen">Ku</span>' : JUDUL[k];
+  if (k !== 'clip' && player && player.pauseVideo) player.pauseVideo();
+  if (k !== 'edit' && typeof jeda === 'function') jeda();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-ke]').forEach(b => b.onclick = () => bukaLayar(b.dataset.ke));
+$('btnKembali').onclick = () => bukaLayar('home');
+
+/* ---------- server (Worker) ---------- */
+async function api(path, body) {
+  const r = await fetch(WORKER + path, { method: body ? 'POST' : 'GET', headers: { 'X-PIN': pin, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({ ok: false, pesan: 'Server tidak menjawab dengan benar.' }));
+  if (r.status === 401 && /PIN salah/.test(d.pesan || '')) { simpanPin(''); tampilPin(); }
+  if (!d.ok) throw new Error(d.pesan || 'Gagal menghubungi server.');
+  return d.data;
+}
+const tulisKuota = s => c.kuota.textContent = 'Sisa jatah: ' + s.hari + ' hari ini, ' + s.bulan + ' bulan ini';
+function simpanPin(p) { pin = p; try { p ? localStorage.setItem('ck_pin', p) : localStorage.removeItem('ck_pin'); } catch (e) {} }
+function tampilPin() { c.pinBox.hidden = false; c.clipIsi.hidden = true; c.pin.value = ''; }
+c.btnPin.onclick = async () => {
+  const p = c.pin.value.trim(); galatC('');
+  if (p.length < 4) return galatC('PIN terlalu pendek.');
+  sibuk(c.btnPin, true, 'Mengecek PIN...'); pin = p;
+  try { tulisKuota(await api('/cek')); simpanPin(p); c.pinBox.hidden = true; c.clipIsi.hidden = false; }
+  catch (e) { pin = ''; galatC(e.message === 'Failed to fetch' ? 'Tidak bisa terhubung ke server. Cek internet atau alamat Worker.' : e.message); }
+  finally { sibuk(c.btnPin, false); }
+};
+c.pin.onkeydown = e => { if (e.key === 'Enter') c.btnPin.click(); };
+c.btnGantiPin.onclick = () => { simpanPin(''); tutupMenu(); bukaLayar('clip'); tampilPin(); };
+
+/* ---------- pemutar YouTube ---------- */
+const idDari = s => { const m = String(s).trim().match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/) || String(s).trim().match(/^([\w-]{11})$/); return m ? m[1] : ''; };
+let ytSiap;
+const muatYT = () => ytSiap || (ytSiap = new Promise((ok, no) => {
+  window.onYouTubeIframeAPIReady = ok;
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = no; document.head.appendChild(s);
+}));
+c.btnTampil.onclick = async () => {
+  galatC(''); const id = idDari(c.link.value);
+  if (!id) return galatC('Link YouTube tidak dikenali. Contoh: youtube.com/shorts/xxxx');
+  sibuk(c.btnTampil, true, 'Membuka...');
+  try {
+    await muatYT(); vid = id; bag = []; mulai = null; gambarDaftar();
+    c.panelClip.hidden = false;
+    c.yt.parentNode.classList.toggle('tegak', /shorts\//.test(c.link.value));
+    if (player) player.loadVideoById(id);
+    else player = new YT.Player('yt', { videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } });
+  } catch (e) { galatC('Pemutar YouTube gagal dimuat. Cek internet lalu coba lagi.'); }
+  finally { sibuk(c.btnTampil, false); }
+};
+setInterval(() => { if (player && player.getCurrentTime && !c.panelClip.hidden) c.jam.textContent = fmt1(player.getCurrentTime() || 0) + (mulai != null ? '  (mulai ' + fmt1(mulai) + ')' : ''); }, 200);
+const kini = () => (player && player.getCurrentTime ? +player.getCurrentTime().toFixed(2) : 0);
+const geserYT = d => { if (!player || !player.seekTo) return; player.pauseVideo(); player.seekTo(Math.max(0, kini() + d), true); getar(8); };
+tahan(c.btnMundurYT, () => geserYT(-0.1)); tahan(c.btnMajuYT, () => geserYT(0.1));
+c.btnMulai.onclick = () => { mulai = kini(); getar(15, c.btnMulai); c.tanda.textContent = 'Mulai di ' + fmt1(mulai) + '. Sekarang tekan Selesai di sini.'; };
+c.btnSelesai.onclick = () => {
+  const s = kini();
+  if (mulai == null) return galatC('Tekan Mulai di sini dulu.');
+  if (s - mulai < 0.5) return galatC('Bagian terlalu pendek. Selesai harus setelah Mulai.');
+  if (s - mulai > 60) return galatC('Satu bagian maksimal 60 detik.');
+  getar(15, c.btnSelesai); galatC(''); bag.push({ s: mulai, e: s, efek: 'none', suara: 'dum' }); mulai = null;
+  c.tanda.textContent = 'Bagian tersimpan. Tandai bagian lain kalau perlu.'; gambarDaftar();
+};
+function gambarDaftar() {
+  c.jml.textContent = bag.length; c.btnProses.disabled = !bag.length;
+  c.btnProses.querySelector('span').textContent = bag.length ? 'Ambil ' + bag.length + ' bagian · pakai 1 jatah' : 'Ambil bagian';
+  const opsi = (o, v) => Object.entries(o).map(([k, t]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
+  c.daftar.innerHTML = bag.map((b, i) => '<li class="bag"><span class="no">' + (i + 1) + '</span><span class="wkt">' + fmt1(b.s) + ' – ' + fmt1(b.e) + ' <small>· ' + (b.e - b.s).toFixed(1) + ' dtk</small></span>' +
+    '<button class="hapus" type="button" data-h="' + i + '" aria-label="Hapus bagian ' + (i + 1) + '"><svg><use href="#i-x"/></svg></button>' +
+    '<div class="efek"><select data-e="' + i + '" aria-label="Efek bagian ' + (i + 1) + '">' + opsi(EFEK, b.efek) + '</select>' +
+    '<select data-s="' + i + '" aria-label="Suara bagian ' + (i + 1) + '"' + (/freeze|putus/.test(b.efek) ? '' : ' hidden') + '>' + opsi(SUARA, b.suara) + '</select></div></li>').join('');
+}
+c.daftar.onclick = e => { const b = e.target.closest('[data-h]'); if (b && !sibukProses) { bag.splice(+b.dataset.h, 1); gambarDaftar(); } };
+c.daftar.onchange = e => { const t = e.target; if (t.dataset.e) { bag[+t.dataset.e].efek = t.value; gambarDaftar(); } if (t.dataset.s) bag[+t.dataset.s].suara = t.value; };
+function pilihMode(g) { gabung = g; c.modeGabung.classList.toggle('on', g); c.modePisah.classList.toggle('on', !g); c.modeGabung.setAttribute('aria-pressed', g); c.modePisah.setAttribute('aria-pressed', !g); }
+c.modeGabung.onclick = () => pilihMode(true); c.modePisah.onclick = () => pilihMode(false);
+
+/* ---------- efek suara buatan sendiri (tanpa file dari luar) ---------- */
+async function buatSuara(jenis, dtk) {
+  const sr = 44100, ctx = new OfflineAudioContext(2, Math.ceil(sr * dtk), sr), g0 = ctx.createGain(); g0.connect(ctx.destination); g0.gain.value = 0.5;
+  const nada = (f, t, d, tipe = 'square', f2) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = tipe; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(g0); o.start(t); o.stop(t + d); };
+  if (jenis === 'dum') { nada(98, 0.05, 0.35, 'sawtooth'); nada(92, 0.5, 0.35, 'sawtooth'); nada(73, 0.95, 1.2, 'sawtooth'); }
+  if (jenis === 'jangkrik') for (let t = 0.2; t < dtk - 0.2; t += 0.55) for (let k = 0; k < 3; k++) nada(4400, t + k * 0.06, 0.045, 'sine');
+  if (jenis === 'bruh') { nada(140, 0.1, 0.25, 'sawtooth', 110); nada(110, 0.3, 0.6, 'sawtooth', 70); }
+  const b = await ctx.startRendering(), n = b.length, buf = new DataView(new ArrayBuffer(44 + n * 4)), L = b.getChannelData(0), R = b.getChannelData(1);
+  const tulis = (o, s) => [...s].forEach((ch, i) => buf.setUint8(o + i, ch.charCodeAt(0)));
+  tulis(0, 'RIFF'); buf.setUint32(4, 36 + n * 4, true); tulis(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 2, true);
+  buf.setUint32(24, sr, true); buf.setUint32(28, sr * 4, true); buf.setUint16(32, 4, true); buf.setUint16(34, 16, true); tulis(36, 'data'); buf.setUint32(40, n * 4, true);
+  for (let i = 0, o = 44; i < n; i++, o += 4) { buf.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 32767, true); buf.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  return new Uint8Array(buf.buffer);
+}
+const gambarHitam = () => new Promise(r => { const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').fillRect(0, 0, W, H); k.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png'); });
+
+/* ---------- alat pemotong (ffmpeg di browser) ---------- */
+const muatSkrip = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+async function siapkanFF() {
+  if (ff) return ff;
+  status('Mengunduh alat pemotong (sekali saja, sekitar 30 MB)...', 0.02);
+  await muatSkrip(FF + 'ffmpeg.js'); await muatSkrip(FU);
+  const { toBlobURL } = FFmpegUtil, f = new FFmpegWASM.FFmpeg();
+  await f.load({ classWorkerURL: await toBlobURL(FF + '814.ffmpeg.js', 'text/javascript'), coreURL: await toBlobURL(FC + 'ffmpeg-core.js', 'text/javascript'), wasmURL: await toBlobURL(FC + 'ffmpeg-core.wasm', 'application/wasm') });
+  return ff = f;
+}
+async function unduh(src, nama, label, p0, p1) {
+  if (src.size > MAKS) throw new Error('Video terlalu besar. Pilih video yang lebih pendek (di bawah sekitar 10 menit).');
+  const total = src.size, isi = total ? new Uint8Array(total) : null, potong = [];
+  let pos = 0;
+  while (true) {
+    const akhirB = total ? Math.min(pos + POTONG, total) - 1 : pos + POTONG - 1;
+    const r = await fetch(WORKER + '/ambil?u=' + encodeURIComponent(src.url), { headers: { 'X-PIN': pin, Range: 'bytes=' + pos + '-' + akhirB } });
+    if (!r.ok) throw new Error('Video gagal diunduh (kode ' + r.status + '). Coba tampilkan ulang lalu ambil lagi.');
+    const a = new Uint8Array(await r.arrayBuffer());
+    if (isi) isi.set(a, pos); else potong.push(a);
+    pos += a.length;
+    status(label + ' ' + (total ? Math.round(pos / total * 100) + '%' : Math.round(pos / 1048576) + ' MB'), total ? p0 + (p1 - p0) * pos / total : p0);
+    if ((total && pos >= total) || !a.length || (!total && a.length < POTONG)) break;
+  }
+  await ff.writeFile(nama, isi ? isi.subarray(0, pos) : new Uint8Array(await new Blob(potong).arrayBuffer()));
+}
+const KELUAR = ['-r', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k', '-video_track_timescale', '15360'];
+const potongVF = z => { const w = Math.round(W * z / 2) * 2, h = Math.round(H * z / 2) * 2; return 'scale=' + w + ':' + h + ':force_original_aspect_ratio=increase,crop=' + W + ':' + H + ',setsar=1'; };
+let urut = 0;
+async function jalan(args) { const kode = await ff.exec(args); if (kode !== 0) throw new Error('Proses video gagal. Coba bagian yang lebih pendek.'); }
+async function klip(hd, s, d, z = 1, lambat = false) {
+  const out = 'k' + (urut++) + '.mp4', inp = hd ? ['-ss', '' + s, '-t', '' + d, '-i', 'v.mp4', '-ss', '' + s, '-t', '' + d, '-i', 'a.m4a', '-map', '0:v', '-map', '1:a']
+    : ['-ss', '' + s, '-t', '' + d, '-i', 'g.mp4', '-map', '0:v', '-map', '0:a'];
+  await jalan([...inp, '-vf', potongVF(z) + (lambat ? ',setpts=2*PTS' : ''), ...(lambat ? ['-af', 'atempo=0.5'] : []), ...KELUAR, out]);
+  return out;
+}
+async function diam(gambar, suara, d, zoom) {
+  const out = 'k' + (urut++) + '.mp4', wav = 's' + urut + '.wav';
+  await ff.writeFile(wav, await buatSuara(suara, d));
+  const vf = zoom ? potongVF(1) + ",zoompan=z='min(zoom+0.006,1.5)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=" + W + 'x' + H + ':fps=30' : potongVF(1);
+  await jalan(['-loop', '1', '-framerate', '30', '-t', '' + d, '-i', gambar, '-i', wav, '-map', '0:v', '-map', '1:a', '-vf', vf, '-t', '' + d, ...KELUAR, out]);
+  return out;
+}
+async function buatBagian(b, hd) {
+  const d = +(b.e - b.s).toFixed(2), segs = [];
+  if (b.efek === 'ulang') for (const z of [1, 1.2, 1.45]) segs.push(await klip(hd, b.s, d, z));
+  else segs.push(await klip(hd, b.s, d, 1, b.efek === 'lambat'));
+  if (b.efek === 'freeze') {
+    const png = 'f' + urut + '.png';
+    await jalan(['-ss', '' + Math.max(b.s, b.e - 0.08), '-i', hd ? 'v.mp4' : 'g.mp4', '-frames:v', '1', png]);
+    segs.push(await diam(png, b.suara, 2.5, true));
+  }
+  if (b.efek === 'putus') { await ff.writeFile('hitam.png', await gambarHitam()); segs.push(await diam('hitam.png', b.suara, 2, false)); }
+  return segs;
+}
+async function satukan(segs, nama) {
+  if (segs.length === 1) return ff.readFile(segs[0]);
+  await ff.writeFile('daftar.txt', segs.map(s => "file '" + s + "'").join('\n'));
+  await jalan(['-f', 'concat', '-safe', '0', '-i', 'daftar.txt', '-c', 'copy', nama]);
+  return ff.readFile(nama);
+}
+let hasilBlob = [];
+function tampilHasil(berkas) {
+  hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = [];
+  c.hasilClip.innerHTML = (berkas.length > 1 ? '<button class="btn gold" type="button" data-kirim="semua"><svg><use href="#i-edit"/></svg><span>Kirim semua ke Edit Video</span></button>' : '') +
+    berkas.map(([data, nama], i) => { const b = new Blob([data.buffer], { type: 'video/mp4' }), u = URL.createObjectURL(b); hasilUrl.push(u); hasilBlob.push([b, nama]);
+    return '<div class="hasilv"><video src="' + u + '" controls playsinline></video><button class="btn gold small" type="button" data-kirim="' + i + '"><svg><use href="#i-edit"/></svg><span>Kirim ke Edit Video</span></button><a class="btn ghost small" href="' + u + '" download="' + esc(nama) + '"><svg><use href="#i-down"/></svg><span>Unduh ke galeri</span></a></div>'; }).join('') +
+    (iOS ? '<p class="kecil">Di iPhone/iPad: kalau tidak tersimpan, putar videonya, tekan Bagikan, lalu Simpan Video.</p>' : '');
+}
+c.hasilClip.onclick = async e => {
+  const b = e.target.closest('[data-kirim]'); if (!b) return;
+  const daftar = b.dataset.kirim === 'semua' ? hasilBlob : [hasilBlob[+b.dataset.kirim]];
+  sibuk(b, true, 'Mengirim...');
+  try { for (const [blob, nama] of daftar) await tambahKlip(blob, nama); bukaLayar('edit'); pesan(daftar.length + ' video masuk ke Edit Video.'); }
+  catch (er) { galatC('Gagal mengirim video ke Edit Video.'); } finally { sibuk(b, false); }
+};
+c.btnProses.onclick = async () => {
+  if (!bag.length || sibukProses) return;
+  galatC(''); sibukProses = true; sibuk(c.btnProses, true, 'Sedang memproses...'); c.btnTampil.disabled = true;
+  try {
+    status('Meminta link video ke server...', 0.01);
+    const info = await api('/info', { id: vid }); tulisKuota(info.sisa);
+    await siapkanFF();
+    const hd = !!info.video;
+    if (hd) { await unduh(info.video, 'v.mp4', 'Mengunduh gambar video...', 0.05, 0.4); await unduh(info.audio, 'a.m4a', 'Mengunduh suara video...', 0.4, 0.5); }
+    else await unduh(info.gabung, 'g.mp4', 'Mengunduh video (versi 360p)...', 0.05, 0.5);
+    const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
+    for (let i = 0; i < bag.length; i++) {
+      status('Memotong bagian ' + (i + 1) + ' dari ' + bag.length + '...', 0.5 + 0.45 * i / bag.length);
+      const segs = await buatBagian(bag[i], hd);
+      if (gabung) semua.push(...segs); else berkas.push([await satukan(segs, 'b' + i + '.mp4'), dasar + '_bagian' + (i + 1) + '.mp4']);
+    }
+    if (gabung) { status('Menggabungkan semua bagian...', 0.96); berkas.push([await satukan(semua, 'hasil.mp4'), dasar + '_ClipperKu.mp4']); }
+    tampilHasil(berkas);
+    status('Berhasil! Video siap disimpan' + (hd ? '.' : ' (kualitas 360p, versi HD tidak tersedia untuk video ini).'), 1);
+    clearTimeout(tLama);
+  } catch (e) {
+    status(''); galatC(e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video.'));
+  } finally {
+    try { for (const f of await ff?.listDir('/') || []) if (!f.isDir) await ff.deleteFile(f.name); } catch (e) {}
+    sibukProses = false; sibuk(c.btnProses, false); c.btnTampil.disabled = false; gambarDaftar();
+  }
+};
+
+/* ---------- mulai ---------- */
+if (pin) { c.clipIsi.hidden = false; api('/cek').then(tulisKuota).catch(e => c.kuota.textContent = 'Sisa jatah: ' + e.message); }
+else tampilPin();
+
+/* =====================================================================
+   EDIT VIDEO: gabung, potong, transisi, subtitle, suara, watermark.
+   Semua diproses di perangkat; hanya subtitle otomatis yang mengirim suara ke server.
+   ===================================================================== */
+const e = {}; ['eInfo','btnSimpanEdit','prev','layar','ev','lapis','ePlay','eKosong','eJam','eRng','eTot','strip','eBerkas','panel','alat','eStatus','eStatusTeks','ePita','eErr','eHasil','fLogo','fSuara'].forEach(i => e[i] = $(i));
+const TD = 0.5;                                   // lama transisi (detik)
+const S = { klip: [], tr: [], subs: [], gaya: 'tiktok', posSub: 0.78, suara: [], wm: { teks: '', logo: null, logoImg: null, alfa: 0.75, kunci: [{ t: 0, x: 0.72, y: 0.9 }], aktif: false } };
+let pilih = 0, pilihSb = -1, alatAktif = 'potong', gWaktu = 0, main = false, katTr = 'Populer', katSnd = 'Ketawa', nid = 1;
+const galatE = t => { e.eErr.textContent = t; e.eErr.hidden = !t; };
+let tLamaE = 0;
+function eStat(t, p) { e.eStatus.hidden = !t; e.eStatusTeks.textContent = t || ''; if (p != null) e.ePita.style.width = Math.round(p * 100) + '%'; clearTimeout(tLamaE); if (t) tLamaE = setTimeout(() => e.eStatusTeks.textContent = t + ' Masih diproses, mohon tunggu sebentar.', 8000); }
+try { const w = JSON.parse(localStorage.getItem('ck_wm') || '{}'); if (w.teks != null) S.wm.teks = w.teks; if (w.alfa) S.wm.alfa = w.alfa; } catch (er) {}
+const simpanWm = () => { try { localStorage.setItem('ck_wm', JSON.stringify({ teks: S.wm.teks, alfa: S.wm.alfa })); } catch (er) {} };
+
+/* ---------- daftar transisi (nama ffmpeg xfade) ---------- */
+const TR = [
+  ['Populer', [['none','Potong langsung','Tanpa efek, langsung ganti'],['smoothleft','Whip pan','Geser cepat ke kiri'],['zoomin','Zoom masuk','Masuk ke tengah'],['fadewhite','Kilat putih','Layar putih sekejap'],['fade','Fade','Pudar halus'],['pixelize','Glitch piksel','Pecah jadi kotak-kotak'],['circleopen','Lingkaran buka','Terbuka dari tengah']]],
+  ['Dasar', [['fade','Fade','Pudar halus'],['fadeblack','Fade hitam','Gelap lalu terang, kesan film'],['fadewhite','Fade putih','Terang lalu muncul'],['fadegrays','Pudar abu-abu','Jadi hitam putih dulu'],['dissolve','Larut','Butiran bercampur'],['distance','Bayangan','Pudar dengan bayangan']]],
+  ['Geser', [['slideleft','Geser kiri','Didorong ke kiri'],['slideright','Geser kanan','Didorong ke kanan'],['slideup','Geser atas','Didorong ke atas'],['slidedown','Geser bawah','Didorong ke bawah'],['smoothleft','Halus kiri','Geser lembut ke kiri'],['smoothright','Halus kanan','Geser lembut ke kanan'],['smoothup','Halus atas','Geser lembut ke atas'],['smoothdown','Halus bawah','Geser lembut ke bawah']]],
+  ['Sapu', [['wipeleft','Sapu kiri','Disapu dari kanan'],['wiperight','Sapu kanan','Disapu dari kiri'],['wipeup','Sapu atas','Disapu dari bawah'],['wipedown','Sapu bawah','Disapu dari atas'],['wipetl','Sapu sudut kiri atas','Dari sudut'],['wipetr','Sapu sudut kanan atas','Dari sudut'],['wipebl','Sapu sudut kiri bawah','Dari sudut'],['wipebr','Sapu sudut kanan bawah','Dari sudut']]],
+  ['Zoom & Bentuk', [['zoomin','Zoom masuk','Masuk ke tengah'],['circleopen','Lingkaran buka','Terbuka dari tengah'],['circleclose','Lingkaran tutup','Menutup ke tengah'],['circlecrop','Lingkaran potong','Lingkaran mengecil lalu membesar'],['rectcrop','Kotak potong','Kotak mengecil lalu membesar'],['vertopen','Tirai buka','Terbuka ke samping'],['vertclose','Tirai tutup','Menutup dari samping'],['horzopen','Pintu buka','Terbuka atas bawah'],['horzclose','Pintu tutup','Menutup atas bawah'],['radial','Putar jam','Berputar seperti jarum jam'],['squeezeh','Peras samping','Diperas ke samping'],['squeezev','Peras atas bawah','Diperas ke tengah']]],
+  ['Efek', [['pixelize','Glitch piksel','Pecah jadi kotak-kotak'],['hblur','Blur','Kabur lalu jelas'],['hlslice','Irisan kiri','Diiris ke kiri'],['hrslice','Irisan kanan','Diiris ke kanan'],['vuslice','Irisan atas','Diiris ke atas'],['vdslice','Irisan bawah','Diiris ke bawah'],['hlwind','Angin kiri','Tertiup ke kiri'],['hrwind','Angin kanan','Tertiup ke kanan'],['diagtl','Diagonal kiri atas','Miring dari sudut'],['diagbr','Diagonal kanan bawah','Miring dari sudut']]]];
+const namaTr = k => { for (const [, l] of TR) for (const x of l) if (x[0] === k) return x[1]; return k; };
+
+/* ---------- gaya subtitle ---------- */
+const GAYA = { tiktok: 'TikTok Kuning', garis: 'Putih Garis', kotak: 'Kotak Hitam', menyala: 'Kata Menyala', komik: 'Komik', neon: 'Neon' };
+const FONT = '"Montserrat","Arial Black","Segoe UI",system-ui,sans-serif';
+function bungkus(ctx, teks, maks) { const k = teks.split(/\s+/), b = []; let l = ''; for (const w of k) { const c2 = l ? l + ' ' + w : w; if (ctx.measureText(c2).width > maks && l) { b.push(l); l = w; } else l = c2; } if (l) b.push(l); return b; }
+function gambarSub(ctx, s, t) {
+  const g = S.gaya, up = /tiktok|komik|menyala/.test(g), teks = up ? s.teks.toUpperCase() : s.teks, fs = g === 'komik' ? 70 : 60;
+  ctx.save(); ctx.font = (g === 'kotak' ? '700 ' : '900 ') + fs + 'px ' + (g === 'komik' ? 'Impact,' : '') + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const baris = bungkus(ctx, teks, 620), lh = fs * 1.2, y0 = S.posSub * 1280 - (baris.length - 1) * lh / 2;
+  let kataAktif = -1;
+  if (g === 'menyala') { const kt = s.kata && s.kata.length ? s.kata : teks.split(/\s+/).map((w, i, a) => ({ w, a: s.a + (s.b - s.a) * i / a.length, b: s.a + (s.b - s.a) * (i + 1) / a.length })); kataAktif = kt.findIndex(k => t >= k.a && t < k.b); }
+  let idx = 0;
+  baris.forEach((bl, i) => {
+    const y = y0 + i * lh;
+    if (g === 'kotak') { const w = ctx.measureText(bl).width + 36; ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(360 - w / 2, y - lh / 2, w, lh, 14) : ctx.rect(360 - w / 2, y - lh / 2, w, lh); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(bl, 360, y); return; }
+    if (g === 'neon') { ctx.shadowColor = '#5CF'; ctx.shadowBlur = 24; ctx.fillStyle = '#BFF4FF'; ctx.fillText(bl, 360, y); ctx.shadowBlur = 0; return; }
+    ctx.lineWidth = g === 'komik' ? 12 : 10; ctx.strokeStyle = '#000';
+    if (g === 'menyala') {                     // tiap kata digambar sendiri supaya kata yang sedang diucapkan menyala
+      const kata = bl.split(' '), sp = ctx.measureText(' ').width, lebar = kata.reduce((a, w) => a + ctx.measureText(w).width, 0) + sp * (kata.length - 1); let x = 360 - lebar / 2;
+      ctx.textAlign = 'left'; kata.forEach(w => { ctx.strokeText(w, x, y); ctx.fillStyle = idx === kataAktif ? '#FFD400' : '#fff'; ctx.fillText(w, x, y); x += ctx.measureText(w).width + sp; idx++; }); ctx.textAlign = 'center'; return;
+    }
+    ctx.strokeText(bl, 360, y); ctx.fillStyle = g === 'tiktok' ? '#FFD400' : g === 'komik' ? '#FFF27A' : '#fff'; ctx.fillText(bl, 360, y);
+  });
+  ctx.restore();
+}
+/* ---------- watermark ---------- */
+const kunciAktif = t => S.wm.kunci.reduce((a, k) => k.t <= t + 1e-6 ? k : a, S.wm.kunci[0]);
+function ukuranWm(ctx) { ctx.font = '800 38px ' + FONT; const tw = S.wm.teks ? ctx.measureText(S.wm.teks).width : 0, lw = S.wm.logoImg ? 64 * S.wm.logoImg.width / S.wm.logoImg.height : 0; return { w: lw + tw + (lw && tw ? 12 : 0), h: 64, lw, tw }; }
+function gambarWm(ctx, t, garis) {
+  if (!S.wm.teks && !S.wm.logoImg) return null;
+  const k = kunciAktif(t), u = ukuranWm(ctx), x = Math.max(0, Math.min(720 - u.w, k.x * 720 - u.w / 2)), y = Math.max(0, Math.min(1280 - u.h, k.y * 1280 - u.h / 2));
+  ctx.save(); ctx.globalAlpha = S.wm.alfa;
+  if (S.wm.logoImg) ctx.drawImage(S.wm.logoImg, x, y, u.lw, 64);
+  if (S.wm.teks) { ctx.font = '800 38px ' + FONT; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 8; ctx.fillStyle = '#fff'; ctx.fillText(S.wm.teks, x + u.lw + (u.lw ? 12 : 0), y + 32); }
+  ctx.restore();
+  if (garis) { ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = '#FF8A5B'; ctx.lineWidth = 4; ctx.strokeRect(x - 8, y - 8, u.w + 16, u.h + 16); ctx.restore(); }
+  return { x, y, w: u.w, h: u.h };
+}
+
+/* ---------- efek suara (dibuat sendiri dengan kode, bukan rekaman orang) ---------- */
+function suaraKit(ctx, out) {
+  const T = (f0, f1, t, d, tipe = 'sine', v = 0.5) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = tipe; o.frequency.setValueAtTime(f0, t); if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + Math.min(0.02, d / 4)); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.02); };
+  const N = (t, d, v = 0.4, f = 2000, tipe = 'lowpass', f1) => { const n = Math.ceil(ctx.sampleRate * d), b = ctx.createBuffer(1, n, ctx.sampleRate), c2 = b.getChannelData(0); for (let i = 0; i < n; i++) c2[i] = Math.random() * 2 - 1;
+    const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = b; fl.type = tipe; fl.frequency.setValueAtTime(f, t); if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(fl).connect(g).connect(out); s.start(t); };
+  const HA = (p, t, d = 0.16, v = 0.35, form = 900) => { const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(p * 1.15, t); o.frequency.exponentialRampToValueAtTime(p * 0.85, t + d);
+    f.type = 'bandpass'; f.frequency.value = form; f.Q.value = 1.4; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + d + 0.02); N(t, d * 0.8, v * 0.25, 3000, 'bandpass'); };
+  const TAWA = (p, n, gap, t = 0.05, turun = 0.97, form = 900, v = 0.35) => { for (let i = 0; i < n; i++) HA(p * Math.pow(turun, i) * (1 + (Math.random() - 0.5) * 0.06), t + i * gap * (1 + (Math.random() - 0.5) * 0.15), gap * 0.75, v, form); };
+  const RAMAI = (d, v = 0.3) => { for (let k = 0; k < 9; k++) TAWA(140 + Math.random() * 220, Math.floor(d / 0.22), 0.2 + Math.random() * 0.08, Math.random() * 0.2, 0.99, 700 + Math.random() * 600, v * 0.45); N(0, d, v * 0.15, 1500); };
+  return { T, N, HA, TAWA, RAMAI };
+}
+const SND = [
+  ['Ketawa', 'sitkom', 'Penonton sitkom', 'Tawa ramai satu ruangan', 2.6, k => k.RAMAI(2.4)],
+  ['Ketawa', 'ngakak', 'Ngakak', 'Tawa keras sampai napas habis', 2.2, k => { k.TAWA(260, 10, 0.17, 0.05, 0.98, 1000, 0.45); k.N(1.9, 0.3, 0.3, 1200); }],
+  ['Ketawa', 'jahat', 'Muahaha jahat', 'Tawa jahat berat', 2.6, k => { k.HA(110, 0.05, 0.6, 0.45, 600); k.TAWA(130, 7, 0.26, 0.7, 0.96, 650, 0.45); }],
+  ['Ketawa', 'cempreng', 'Hihihi cempreng', 'Tawa kecil melengking', 1.4, k => k.TAWA(620, 7, 0.13, 0.05, 1.01, 2200, 0.35)],
+  ['Ketawa', 'bayi', 'Tawa bayi', 'Gemas, cocok momen lucu', 1.6, k => k.TAWA(480, 6, 0.2, 0.05, 1.03, 1600, 0.35)],
+  ['Ketawa', 'kucing', 'Tawa kucing', 'Seperti meme kucing tertawa', 1.6, k => { for (let i = 0; i < 4; i++) k.T(700, 420, 0.05 + i * 0.32, 0.25, 'sawtooth', 0.22); }],
+  ['Ketawa', 'tahan', 'Tawa ditahan', 'Pfft... nahan ketawa', 1.5, k => { k.N(0.05, 0.25, 0.4, 900, 'bandpass'); k.N(0.45, 0.2, 0.35, 900, 'bandpass'); k.TAWA(200, 3, 0.15, 0.8, 0.95, 700, 0.25); }],
+  ['Ketawa', 'penyihir', 'Tawa penyihir', 'Hehehe nyaring dan panjang', 2.2, k => k.TAWA(520, 12, 0.15, 0.05, 1.005, 1800, 0.35)],
+  ['Ketawa', 'robot', 'Tawa robot', 'Ha. Ha. Ha. datar', 1.6, k => { for (let i = 0; i < 4; i++) k.T(220, 220, 0.05 + i * 0.35, 0.22, 'square', 0.25); }],
+  ['Ketawa', 'streamer', 'Tawa streamer', 'Tawa heboh naik turun', 2.4, k => { k.TAWA(300, 6, 0.15, 0.05, 1.06, 1300, 0.45); k.TAWA(420, 6, 0.15, 1, 0.94, 1500, 0.45); }],
+  ['Reaksi', 'boom', 'Boom', 'Dentuman meme', 1.4, k => { k.T(90, 40, 0.02, 1.2, 'sine', 0.9); k.N(0.02, 0.4, 0.6, 400); }],
+  ['Reaksi', 'bruh', 'Bruh', 'Suara berat kecewa', 1, k => { k.T(150, 95, 0.05, 0.7, 'sawtooth', 0.4); k.N(0.05, 0.2, 0.2, 800, 'bandpass'); }],
+  ['Reaksi', 'hah', 'Hah?', 'Bingung, nada naik', 0.7, k => k.T(180, 360, 0.05, 0.45, 'sawtooth', 0.35)],
+  ['Reaksi', 'wow', 'Wow', 'Kagum, nada melengkung', 1, k => { k.T(200, 420, 0.05, 0.35, 'sawtooth', 0.35); k.T(420, 260, 0.4, 0.4, 'sawtooth', 0.3); }],
+  ['Reaksi', 'ehem', 'Ehem', 'Batuk kecil menyindir', 0.8, k => { k.N(0.05, 0.12, 0.5, 700, 'bandpass'); k.N(0.3, 0.18, 0.5, 600, 'bandpass'); }],
+  ['Reaksi', 'tepuk', 'Tepuk tangan', 'Tepuk tangan ramai', 2.5, k => { for (let i = 0; i < 40; i++) k.N(Math.random() * 2.2, 0.05, 0.4, 2500, 'bandpass'); }],
+  ['Reaksi', 'sorak', 'Sorakan', 'Penonton bersorak', 2.5, k => { k.N(0.05, 2.3, 0.35, 1200, 'bandpass'); for (let i = 0; i < 6; i++) k.T(300 + i * 40, 500 + i * 30, 0.1 + i * 0.1, 1.5, 'sawtooth', 0.05); }],
+  ['Reaksi', 'nooo', 'Nooo', 'Tidaaak panjang turun', 1.6, k => k.T(330, 160, 0.05, 1.4, 'sawtooth', 0.35)],
+  ['Reaksi', 'ding', 'Ding benar', 'Tanda benar', 0.9, k => { k.T(1320, 1320, 0.02, 0.6, 'sine', 0.4); k.T(1760, 1760, 0.08, 0.6, 'sine', 0.25); }],
+  ['Reaksi', 'pop', 'Pop', 'Muncul tiba-tiba', 0.4, k => k.T(900, 200, 0.01, 0.12, 'sine', 0.6)],
+  ['Kaget', 'dum', 'Dum dum dum', 'Kejutan dramatis', 2.4, k => { k.T(98, 98, 0.05, 0.35, 'sawtooth', 0.5); k.T(92, 92, 0.5, 0.35, 'sawtooth', 0.5); k.T(73, 73, 0.95, 1.3, 'sawtooth', 0.55); }],
+  ['Kaget', 'jantung', 'Jantung berdetak', 'Deg-degan', 2.4, k => { for (let i = 0; i < 3; i++) { k.T(70, 40, 0.1 + i * 0.75, 0.15, 'sine', 0.8); k.T(70, 40, 0.3 + i * 0.75, 0.15, 'sine', 0.6); } }],
+  ['Kaget', 'kaca', 'Kaca pecah', 'Prang!', 1.2, k => { k.N(0.02, 1, 0.6, 6000, 'highpass'); for (let i = 0; i < 12; i++) k.T(3000 + Math.random() * 4000, 0, 0.05 + Math.random() * 0.6, 0.15, 'sine', 0.12); }],
+  ['Kaget', 'piring', 'Piring jatuh', 'Klontang!', 1.2, k => { for (let i = 0; i < 5; i++) k.T(1800 - i * 200, 1500 - i * 200, 0.05 + i * 0.13, 0.25, 'triangle', 0.3); }],
+  ['Kaget', 'petir', 'Petir', 'Gelegar', 2, k => { k.N(0.02, 0.15, 0.9, 5000); k.N(0.1, 1.8, 0.6, 300); }],
+  ['Kaget', 'dor', 'Dor!', 'Kaget pendek', 0.6, k => { k.N(0.01, 0.25, 0.9, 1500); k.T(120, 50, 0.01, 0.3, 'sine', 0.7); }],
+  ['Kaget', 'rem', 'Rem mendadak', 'Ciiit!', 1.2, k => k.T(2400, 1800, 0.05, 1, 'sawtooth', 0.15)],
+  ['Kaget', 'jerit', 'Jeritan pendek', 'Aaa! melengking', 0.9, k => k.T(900, 1200, 0.03, 0.7, 'sawtooth', 0.25)],
+  ['Kaget', 'gong', 'Gong', 'Dengung panjang', 3, k => { k.T(110, 105, 0.02, 2.8, 'sine', 0.6); k.T(220, 210, 0.02, 2, 'sine', 0.25); k.T(330, 320, 0.02, 1.4, 'sine', 0.15); }],
+  ['Kaget', 'cicit', 'Cicit kaget', 'Iiip! kecil', 0.4, k => k.T(1500, 2600, 0.02, 0.2, 'sine', 0.4)],
+  ['Dramatis', 'zoomdra', 'Zoom dramatis', 'Nada naik tegang', 2, k => { k.T(200, 800, 0.05, 1.8, 'sawtooth', 0.25); k.N(0.05, 1.8, 0.2, 400, 'lowpass', 4000); }],
+  ['Dramatis', 'tegang', 'Ketegangan', 'Senar bergetar', 3, k => { for (let i = 0; i < 3; i++) k.T(185 * (1 + i * 0.5), 0, 0.05, 2.8, 'sawtooth', 0.12); }],
+  ['Dramatis', 'paparazzi', 'Kamera paparazzi', 'Cekrek cekrek', 1.6, k => { for (let i = 0; i < 6; i++) k.N(0.05 + i * 0.22, 0.06, 0.6, 3000, 'bandpass'); }],
+  ['Dramatis', 'jam', 'Detak jam', 'Tik tok menunggu', 3, k => { for (let i = 0; i < 6; i++) k.T(i % 2 ? 1200 : 900, 0, 0.1 + i * 0.5, 0.05, 'square', 0.3); }],
+  ['Dramatis', 'angin', 'Angin sepi', 'Hening canggung', 3, k => k.N(0.05, 2.9, 0.25, 600, 'bandpass', 900)],
+  ['Dramatis', 'misteri', 'Nada misteri', 'Penasaran', 2.6, k => { [220, 261, 311, 392].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.5, 1.2, 'triangle', 0.25)); }],
+  ['Dramatis', 'lambat', 'Slow motion', 'Suara melambat', 2, k => k.T(400, 60, 0.05, 1.8, 'sawtooth', 0.3)],
+  ['Dramatis', 'sirine', 'Sirine', 'Wiu wiu', 2.4, k => { for (let i = 0; i < 4; i++) k.T(i % 2 ? 1000 : 700, i % 2 ? 700 : 1000, i * 0.6, 0.6, 'sawtooth', 0.15); }],
+  ['Dramatis', 'sedih', 'Nada sedih', 'Piano sedih', 3, k => { [392, 349, 311, 294].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.6, 1.2, 'triangle', 0.3)); }],
+  ['Dramatis', 'menang', 'Nada menang', 'Tadaa!', 1.8, k => { [523, 659, 784, 1046].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.12, i === 3 ? 1.2 : 0.2, 'square', 0.18)); }],
+  ['Kartun', 'boing', 'Boing', 'Memantul', 0.9, k => { const o = 0.05; for (let i = 0; i < 5; i++) k.T(300 + i * 60, 600 + i * 40, o + i * 0.12, 0.1, 'sine', 0.4 - i * 0.06); }],
+  ['Kartun', 'badut', 'Klakson badut', 'Tet tot!', 1, k => { k.T(500, 480, 0.05, 0.3, 'sawtooth', 0.3); k.T(380, 360, 0.45, 0.4, 'sawtooth', 0.3); }],
+  ['Kartun', 'peluit', 'Peluit naik turun', 'Suiit suuut', 1.4, k => { k.T(800, 2000, 0.05, 0.5, 'sine', 0.35); k.T(2000, 600, 0.6, 0.6, 'sine', 0.35); }],
+  ['Kartun', 'jinjit', 'Langkah jinjit', 'Mengendap-endap', 2.2, k => { for (let i = 0; i < 6; i++) k.T(i % 2 ? 660 : 520, 0, 0.05 + i * 0.33, 0.12, 'triangle', 0.35); }],
+  ['Kartun', 'kedip', 'Kedip', 'Ting! mata berkedip', 0.5, k => k.T(2400, 2400, 0.02, 0.3, 'sine', 0.3)],
+  ['Kartun', 'peleset', 'Terpeleset', 'Wuuut gubrak', 1.4, k => { k.T(1200, 200, 0.05, 0.6, 'sine', 0.35); k.N(0.7, 0.4, 0.7, 500); }],
+  ['Kartun', 'lompat', 'Lompat', 'Naik cepat', 0.5, k => k.T(300, 1200, 0.02, 0.3, 'square', 0.25)],
+  ['Kartun', 'gigit', 'Gigit', 'Kraus!', 0.5, k => k.N(0.02, 0.2, 0.7, 3000, 'bandpass')],
+  ['Kartun', 'swoosh', 'Swoosh', 'Lewat cepat', 0.7, k => k.N(0.02, 0.5, 0.5, 400, 'bandpass', 3000)],
+  ['Kartun', 'balon', 'Balon kempes', 'Prrrt terbang', 1.6, k => { for (let i = 0; i < 20; i++) k.T(500 + Math.sin(i) * 200, 0, 0.05 + i * 0.07, 0.08, 'sawtooth', 0.15); }],
+  ['Gagal', 'jangkrik', 'Jangkrik', 'Krik krik... hening', 2.4, k => { for (let t = 0.2; t < 2.2; t += 0.55) for (let j = 0; j < 3; j++) k.T(4400, 0, t + j * 0.06, 0.045, 'sine', 0.3); }],
+  ['Gagal', 'trombon', 'Trombon sedih', 'Wah wah wah waaah', 2.4, k => { [233, 220, 207].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.45, 0.4, 'sawtooth', 0.3)); k.T(196, 185, 1.4, 0.9, 'sawtooth', 0.3); }],
+  ['Gagal', 'gameover', 'Game over', 'Nada kalah', 1.6, k => { [494, 440, 392, 330].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.3, 0.28, 'square', 0.2)); }],
+  ['Gagal', 'salah', 'Buzzer salah', 'Teeet!', 0.9, k => k.T(140, 140, 0.02, 0.7, 'square', 0.3)],
+  ['Gagal', 'kentut', 'Kentut', 'Prrt', 0.9, k => { for (let i = 0; i < 10; i++) k.T(90 + Math.random() * 40, 0, 0.05 + i * 0.06, 0.07, 'sawtooth', 0.35); }],
+  ['Gagal', 'sendok', 'Sendok jatuh', 'Kling kling', 1, k => { [3200, 2800, 3000].forEach((f, i) => k.T(f, 0, 0.05 + i * 0.18, 0.2, 'sine', 0.25)); }],
+  ['Gagal', 'ban', 'Ban kempes', 'Pssssh', 1.6, k => k.N(0.05, 1.5, 0.4, 5000, 'highpass')],
+  ['Gagal', 'turun', 'Nada turun', 'Piuuu gagal', 1, k => k.T(900, 120, 0.05, 0.9, 'sine', 0.35)],
+  ['Gagal', 'error', 'Error', 'Bunyi error komputer', 0.8, k => { k.T(400, 0, 0.02, 0.15, 'square', 0.25); k.T(300, 0, 0.22, 0.3, 'square', 0.25); }],
+  ['Gagal', 'lewat', 'Angin lewat', 'Wuuush kosong', 1.5, k => k.N(0.05, 1.4, 0.35, 300, 'bandpass', 1200)],
+  ['Hewan', 'kambing', 'Kambing teriak', 'Mbeeek!', 1.2, k => { const o = ctx_ => 0; for (let i = 0; i < 14; i++) k.T(520 + (i % 2) * 60, 0, 0.05 + i * 0.07, 0.07, 'sawtooth', 0.3); }],
+  ['Hewan', 'bebek', 'Bebek', 'Kwek kwek', 1, k => { k.T(700, 500, 0.05, 0.18, 'sawtooth', 0.3); k.T(700, 500, 0.35, 0.18, 'sawtooth', 0.3); }],
+  ['Hewan', 'ayam', 'Ayam', 'Petok petok', 1.4, k => { for (let i = 0; i < 4; i++) k.T(900, 700, 0.05 + i * 0.25, 0.12, 'square', 0.2); }],
+  ['Hewan', 'meong', 'Meong', 'Kucing mengeong', 1, k => { k.T(500, 900, 0.05, 0.3, 'sawtooth', 0.25); k.T(900, 450, 0.35, 0.45, 'sawtooth', 0.25); }],
+  ['Hewan', 'guk', 'Guk guk', 'Anjing menggonggong', 1, k => { k.HA(300, 0.05, 0.18, 0.5, 700); k.HA(300, 0.4, 0.18, 0.5, 700); }],
+  ['Hewan', 'babi', 'Babi', 'Ngok ngok', 1, k => { k.N(0.05, 0.2, 0.6, 500, 'bandpass'); k.N(0.4, 0.2, 0.6, 500, 'bandpass'); }],
+  ['Hewan', 'sapi', 'Sapi', 'Mooo', 1.6, k => k.T(150, 110, 0.05, 1.4, 'sawtooth', 0.35)],
+  ['Hewan', 'tokek', 'Tokek', 'To-kek!', 1, k => { k.T(400, 300, 0.05, 0.2, 'square', 0.3); k.T(300, 200, 0.4, 0.3, 'square', 0.3); }],
+  ['Hewan', 'burung', 'Burung', 'Cuit cuit', 1, k => { for (let i = 0; i < 4; i++) k.T(2500, 4000, 0.05 + i * 0.2, 0.1, 'sine', 0.25); }],
+  ['Hewan', 'kuda', 'Kuda', 'Hiiihiii', 1.6, k => { for (let i = 0; i < 10; i++) k.T(900 - i * 50, 0, 0.05 + i * 0.12, 0.1, 'sawtooth', 0.22); }]];
+const KAT_SND = [...new Set(SND.map(x => x[0]))].concat('Punyaku');
+const bufCache = {};
+async function bufSuara(id) {
+  if (bufCache[id]) return bufCache[id];
+  const p = punyaku.find(x => x.id === id);
+  if (p) return bufCache[id] = await audioCtx().decodeAudioData(await p.blob.arrayBuffer());
+  const r = SND.find(x => x[1] === id); if (!r) throw new Error('suara');
+  const ctx = new OfflineAudioContext(2, Math.ceil(44100 * r[4]), 44100), g = ctx.createGain(); g.gain.value = 0.8; g.connect(ctx.destination);
+  r[5](suaraKit(ctx, g)); return bufCache[id] = await ctx.startRendering();
+}
+function putarBuf(b) { const c2 = audioCtx(), s = c2.createBufferSource(); s.buffer = b; s.connect(c2.destination); s.start(); }
+function keWav(b) {
+  const n = b.length, ch = b.numberOfChannels, L = b.getChannelData(0), R = ch > 1 ? b.getChannelData(1) : L, dv = new DataView(new ArrayBuffer(44 + n * 4));
+  const w = (o, s) => [...s].forEach((c2, i) => dv.setUint8(o + i, c2.charCodeAt(0)));
+  w(0, 'RIFF'); dv.setUint32(4, 36 + n * 4, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true); dv.setUint32(24, b.sampleRate, true); dv.setUint32(28, b.sampleRate * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 4, true);
+  for (let i = 0, o = 44; i < n; i++, o += 4) { dv.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 32767, true); dv.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  return new Uint8Array(dv.buffer);
+}
+/* suara punyaku: tersimpan di perangkat (IndexedDB) */
+let punyaku = [];
+const db = () => new Promise((ok, no) => { const r = indexedDB.open('clipperku', 1); r.onupgradeneeded = () => r.result.createObjectStore('suara', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const dbAksi = (mode, fn) => db().then(d => new Promise((ok, no) => { const t = d.transaction('suara', mode), st = t.objectStore('suara'), r = fn(st); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }));
+dbAksi('readonly', st => st.getAll()).then(a => punyaku = a || []).catch(() => {});
+e.fSuara.onchange = async () => {
+  const f = e.fSuara.files[0]; e.fSuara.value = ''; if (!f) return;
+  if (f.size > 5 * 1024 * 1024) return galatE('File suara maksimal 5 MB.');
+  try { const x = { id: 'p' + Date.now(), nama: f.name.replace(/\.[^.]+$/, '').slice(0, 40), blob: f }; await bufSuaraCoba(x); await dbAksi('readwrite', st => st.put(x)); punyaku.push(x); katSnd = 'Punyaku'; panelSuara(); pesan('Suara tersimpan di perangkat ini.'); }
+  catch (er) { galatE('File itu tidak bisa dibaca sebagai suara.'); }
+};
+async function bufSuaraCoba(x) { await audioCtx().decodeAudioData(await x.blob.arrayBuffer()); }
+
+/* ---------- waktu gabungan ---------- */
+const durK = k => k.out - k.in;
+const lamaTr = i => S.tr[i] && S.tr[i] !== 'none' ? Math.min(TD, durK(S.klip[i]) / 2, durK(S.klip[i + 1]) / 2) : 0;
+function awal() { const a = []; let t = 0; S.klip.forEach((k, i) => { a.push(t); t += durK(k) - (i < S.klip.length - 1 ? lamaTr(i) : 0); }); return a; }
+const total = () => { const a = awal(); return S.klip.length ? a[a.length - 1] + durK(S.klip[S.klip.length - 1]) : 0; };
+function klipDi(g) { const a = awal(); let i = 0; for (let j = 0; j < a.length; j++) if (g >= a[j] - 1e-6) i = j; return { i, lokal: g - a[i] }; }
+
+/* ---------- tambah video ---------- */
+async function tambahKlip(blob, nama) {
+  const url = URL.createObjectURL(blob), v = document.createElement('video'); v.preload = 'metadata'; v.src = url;
+  const d = await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('lama')), 15000); v.onloadedmetadata = () => { clearTimeout(t); ok(v.duration); }; v.onerror = () => { clearTimeout(t); no(new Error('rusak')); }; });
+  if (!isFinite(d) || d <= 0) throw new Error('kosong');
+  if (S.klip.length) S.tr.push('none');
+  S.klip.push({ id: nid++, sumber: url, blob, nama: (nama || 'video').slice(0, 30), in: 0, out: d });
+  gambarStrip(); if (S.klip.length === 1) await lompat(0); bukaAlat(alatAktif);
+}
+e.eBerkas.onchange = async () => {
+  const fs = [...e.eBerkas.files]; e.eBerkas.value = ''; galatE('');
+  for (const f of fs) { if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|webm)$/i.test(f.name)) { galatE('Ada file yang bukan video, dilewati.'); continue; }
+    try { eStat('Membuka ' + f.name + '...', 0); await tambahKlip(f, f.name.replace(/\.[^.]+$/, '')); } catch (er) { galatE('Video ' + f.name + ' tidak bisa dibuka.'); } }
+  eStat('');
+};
+
+/* ---------- strip klip ---------- */
+function gambarStrip() {
+  const a = awal();
+  e.strip.innerHTML = S.klip.map((k, i) => '<button type="button" class="kl' + (i === pilih && pilihSb < 0 ? ' on' : '') + '" data-k="' + i + '"><span>' + (i + 1) + '</span><small>' + esc(k.nama.slice(0, 9)) + '<br>' + fmt1(durK(k)) + '</small></button>' +
+    (i < S.klip.length - 1 ? '<button type="button" class="sb' + (pilihSb === i ? ' on' : '') + '" data-s="' + i + '" aria-label="Sambungan ' + (i + 1) + ' ke ' + (i + 2) + ': ' + esc(namaTr(S.tr[i])) + '">' + (S.tr[i] === 'none' ? '⇄' : '✦') + '</button>' : '')).join('') +
+    '<button type="button" class="tambah" id="btnTambah" aria-label="Tambah video">+</button>';
+  e.eInfo.textContent = S.klip.length ? S.klip.length + ' klip · ' + fmt1(total()) : 'Belum ada video';
+  e.btnSimpanEdit.disabled = !S.klip.length; e.eKosong.hidden = !!S.klip.length; e.layar.hidden = !S.klip.length;
+}
+e.strip.onclick = ev => {
+  const t = ev.target.closest('button'); if (!t) return;
+  if (t.id === 'btnTambah') return e.eBerkas.click();
+  if (t.dataset.k != null) { pilih = +t.dataset.k; pilihSb = -1; lompat(awal()[pilih] + 0.01); if (alatAktif === 'transisi') bukaAlat('potong'); }
+  if (t.dataset.s != null) { pilihSb = +t.dataset.s; lompat(Math.max(0, awal()[pilihSb + 1] - 1)); bukaAlat('transisi'); }
+  gambarStrip(); bukaAlat(alatAktif);
+};
+
+/* ---------- pemutar pratinjau ---------- */
+const ctxL = e.lapis.getContext('2d');
+function gambarLapis() {
+  ctxL.clearRect(0, 0, 720, 1280);
+  const s = S.subs.find(x => gWaktu >= x.a && gWaktu < x.b); if (s) gambarSub(ctxL, s, gWaktu);
+  gambarWm(ctxL, gWaktu, alatAktif === 'watermark' && !main);
+}
+function segarE() {
+  const tt = total(); e.eTot.textContent = fmt1(tt); e.eJam.textContent = fmt1(gWaktu);
+  const p = tt ? gWaktu / tt * 1000 : 0; e.eRng.value = p; e.eRng.style.setProperty('--p', p / 10 + '%');
+  e.ePlay.classList.toggle('main', main); e.ePlay.querySelector('use').setAttribute('href', main ? '#i-pause' : '#i-play');
+  gambarLapis();
+}
+function pasangVideo(i, lokal) {
+  const k = S.klip[i]; if (!k) return Promise.resolve();
+  return new Promise(ok => {
+    const set = () => { e.ev.currentTime = k.in + Math.max(0, Math.min(lokal, durK(k) - 0.01)); };
+    if (e.ev.dataset.src !== k.sumber) { e.ev.dataset.src = k.sumber; e.ev.src = k.sumber; e.ev.onloadedmetadata = () => { e.ev.onloadedmetadata = null; set(); ok(); }; }
+    else { set(); ok(); }
+  });
+}
+let klipMain = 0, sudahBunyi = new Set();
+async function lompat(g) { gWaktu = Math.max(0, Math.min(g, total())); const { i, lokal } = klipDi(gWaktu); klipMain = i; await pasangVideo(i, lokal); segarE(); }
+function jeda() { main = false; e.ev.pause(); segarE(); }
+async function putarE() {
+  if (!S.klip.length) return;
+  if (main) return jeda();
+  if (gWaktu >= total() - 0.05) await lompat(0);
+  main = true; sudahBunyi = new Set(S.suara.filter(x => x.t < gWaktu).map(x => x.u)); audioCtx().resume?.();
+  try { await e.ev.play(); } catch (er) { main = false; }
+  segarE(); requestAnimationFrame(langkah);
+}
+async function langkah() {
+  if (!main) return;
+  const k = S.klip[klipMain], a = awal();
+  if (e.ev.currentTime >= k.out - 0.03 || e.ev.ended) {
+    if (klipMain >= S.klip.length - 1) { gWaktu = total(); return jeda(); }
+    klipMain++; await pasangVideo(klipMain, a[klipMain] < gWaktu ? gWaktu - a[klipMain] : 0); try { await e.ev.play(); } catch (er) {}
+  }
+  gWaktu = a[klipMain] + (e.ev.currentTime - S.klip[klipMain].in);
+  for (const s of S.suara) if (s.t <= gWaktu && !sudahBunyi.has(s.u)) { sudahBunyi.add(s.u); bufSuara(s.id).then(putarBuf).catch(() => {}); }
+  segarE(); requestAnimationFrame(langkah);
+}
+e.ePlay.onclick = putarE;
+/* geser dengan magnet: menempel ke awal klip, sambungan, subtitle, suara, titik watermark (dan bergetar) */
+let magnetTerakhir = -1;
+const titikMagnet = () => [...awal(), total(), ...S.subs.flatMap(s => [s.a, s.b]), ...S.suara.map(s => s.t), ...S.wm.kunci.map(k => k.t)];
+e.eRng.oninput = () => {
+  if (main) jeda();
+  let g = +e.eRng.value / 1000 * total(); const jarak = Math.max(0.12, total() * 0.012);
+  const m = titikMagnet().find(x => Math.abs(x - g) < jarak);
+  if (m != null) { g = m; if (m !== magnetTerakhir) { magnetTerakhir = m; getar(12); } } else magnetTerakhir = -1;
+  lompat(g);
+};
+const geserE = d => { if (main) jeda(); lompat(gWaktu + d); getar(8); };
+
+/* ---------- alat ---------- */
+function bukaAlat(a) {
+  alatAktif = a; e.alat.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.a === a));
+  e.layar.classList.toggle('seret', a === 'watermark');
+  ({ potong: panelPotong, transisi: panelTransisi, subtitle: panelSubtitle, suara: panelSuara, watermark: panelWm })[a](); segarE();
+}
+e.alat.onclick = ev => { const b = ev.target.closest('button'); if (b) bukaAlat(b.dataset.a); };
+const P = h => e.panel.innerHTML = h;
+const IK = id => '<svg><use href="#' + id + '"/></svg>';
+function panelPotong() {
+  if (!S.klip.length) return P('<h3>Potong</h3><p class="muted">Tambah video dulu dengan tombol + di atas.</p>');
+  const { i } = klipDi(gWaktu);
+  P('<h3>Potong klip ' + (i + 1) + '</h3><div class="baris3"><button class="btn ghost small" id="pMun" aria-label="Mundur 1 frame">' + IK('i-prev') + '</button><button class="btn gold small" id="pPot">' + IK('i-cut') + '<span>Potong di sini</span></button><button class="btn ghost small" id="pMaj" aria-label="Maju 1 frame">' + IK('i-next') + '</button></div>' +
+    '<div class="dua"><button class="btn ghost small" id="pNaik"><span>Pindah ke kiri</span></button><button class="btn ghost small" id="pTurun"><span>Pindah ke kanan</span></button></div>' +
+    '<button class="btn ghost small merahbtn" id="pHapus"><span>Hapus klip ' + (i + 1) + '</span></button>' +
+    '<p class="muted kecil">Potong di awal dan akhir bagian jelek, ketuk potongannya di baris atas, lalu tekan Hapus.</p>');
+  tahan($('pMun'), () => geserE(-1 / 30)); tahan($('pMaj'), () => geserE(1 / 30));
+  $('pPot').onclick = () => {
+    const { i, lokal } = klipDi(gWaktu), k = S.klip[i], t = k.in + lokal;
+    if (t - k.in < 0.15 || k.out - t < 0.15) return pesan('Terlalu dekat dengan ujung klip.');
+    S.klip.splice(i, 1, { ...k, id: nid++, out: t }, { ...k, id: nid++, in: t }); S.tr.splice(i, 0, 'none'); pilih = i + 1; getar(20, $('pPot')); gambarStrip(); panelPotong(); segarE();
+  };
+  const tukar = d => { const i = pilih, j = i + d; if (j < 0 || j >= S.klip.length) return; [S.klip[i], S.klip[j]] = [S.klip[j], S.klip[i]]; pilih = j; gambarStrip(); lompat(awal()[j] + 0.01).then(panelPotong); };
+  $('pNaik').onclick = () => tukar(-1); $('pTurun').onclick = () => tukar(1);
+  $('pHapus').onclick = () => {
+    const { i } = klipDi(gWaktu); S.klip.splice(i, 1); S.tr.splice(Math.max(0, i - (i === S.klip.length ? 1 : 0)), 1); if (!S.klip.length) S.tr = [];
+    pilih = Math.min(i, S.klip.length - 1); gambarStrip(); lompat(S.klip.length ? awal()[Math.max(0, pilih)] : 0).then(panelPotong); getar(20);
+  };
+}
+function panelTransisi() {
+  if (S.klip.length < 2) return P('<h3>Transisi</h3><p class="muted">Butuh minimal 2 klip. Tambah video dengan tombol + di atas.</p>');
+  if (pilihSb < 0) pilihSb = 0;
+  const kat = TR.find(x => x[0] === katTr) || TR[0];
+  P('<h3>Sambungan klip ' + (pilihSb + 1) + ' → ' + (pilihSb + 2) + ': ' + esc(namaTr(S.tr[pilihSb])) + '</h3><div class="chips">' + TR.map(([n]) => '<button class="chip2' + (n === katTr ? ' on' : '') + '" data-c="' + n + '">' + n + '</button>').join('') + '</div>' +
+    '<div class="daftar2">' + kat[1].map(([id, n, d]) => '<div class="br' + (S.tr[pilihSb] === id ? ' on' : '') + '"><span class="tx"><b>' + n + '</b><small>' + d + '</small></span><button class="kecilbtn' + (S.tr[pilihSb] === id ? ' on' : '') + '" data-t="' + id + '">' + (S.tr[pilihSb] === id ? 'Dipakai' : 'Pakai') + '</button></div>').join('') + '</div>' +
+    '<button class="btn ghost small" id="trSemua"><span>Pakai ' + esc(namaTr(S.tr[pilihSb])) + ' di semua sambungan</span></button><p class="muted kecil">Bentuk transisi persisnya terlihat setelah video disimpan. Di pratinjau, klip langsung berganti.</p>');
+  e.panel.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { katTr = b.dataset.c; panelTransisi(); });
+  e.panel.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tr[pilihSb] = b.dataset.t; getar(10); gambarStrip(); panelTransisi(); segarE(); });
+  $('trSemua').onclick = () => { S.tr = S.tr.map(() => S.tr[pilihSb]); gambarStrip(); pesan('Dipakai di semua sambungan.'); };
+}
+function panelSubtitle() {
+  P('<div class="dua"><button class="btn gold small" id="sAuto"><span>Buat otomatis</span></button><button class="btn ghost small" id="sTambah"><span>+ Ketik di detik ini</span></button></div>' +
+    '<div class="daftar2" id="sList">' + (S.subs.length ? S.subs.map((s, i) => '<div class="sub-r"><span>' + fmt1(s.a) + '</span><input class="isian s" data-i="' + i + '" value="' + esc(s.teks) + '" maxlength="120" aria-label="Teks subtitle ' + (i + 1) + '"><button class="hapus" data-h="' + i + '" aria-label="Hapus subtitle ' + (i + 1) + '">' + IK('i-x') + '</button></div>').join('') : '<p class="muted kecil">Belum ada subtitle.</p>') + '</div>' +
+    '<h3>Gaya</h3><div class="chips">' + Object.entries(GAYA).map(([k, n]) => '<button class="gaya' + (S.gaya === k ? ' on' : '') + '" data-g="' + k + '"><i class="g-' + k + '">Halo</i>' + n + '</button>').join('') + '</div>' +
+    '<div class="chips">' + [['Atas', 0.2], ['Tengah', 0.5], ['Bawah', 0.78]].map(([n, v]) => '<button class="chip2' + (S.posSub === v ? ' on' : '') + '" data-p="' + v + '">' + n + '</button>').join('') + '</div>');
+  e.panel.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { S.gaya = b.dataset.g; panelSubtitle(); segarE(); });
+  e.panel.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.posSub = +b.dataset.p; panelSubtitle(); segarE(); });
+  $('sList').oninput = ev => { const i = ev.target.dataset.i; if (i != null) { S.subs[+i].teks = ev.target.value; S.subs[+i].kata = null; segarE(); } };
+  $('sList').onclick = ev => { const b = ev.target.closest('[data-h]'); if (b) { S.subs.splice(+b.dataset.h, 1); panelSubtitle(); segarE(); } else { const r = ev.target.closest('.sub-r'); if (r && ev.target.tagName !== 'INPUT') lompat(S.subs[+r.querySelector('input').dataset.i].a); } };
+  $('sTambah').onclick = () => { if (!S.klip.length) return; const a = gWaktu, b = Math.min(total(), a + 2); S.subs.push({ a, b, teks: 'Ketik teks di sini', kata: null }); S.subs.sort((x, y) => x.a - y.a); panelSubtitle(); segarE(); };
+  $('sAuto').onclick = subOtomatis;
+}
+function panelSuara() {
+  const isi = katSnd === 'Punyaku' ? punyaku.map(p => [p.id, p.nama, 'Suara milikmu']) : SND.filter(x => x[0] === katSnd).map(x => [x[1], x[2], x[3]]);
+  P('<h3>Pasang di detik ' + fmt1(gWaktu) + '</h3><div class="chips">' + KAT_SND.map(n => '<button class="chip2' + (n === katSnd ? ' on' : '') + '" data-c="' + n + '">' + n + '</button>').join('') + '</div>' +
+    '<div class="daftar2">' + (isi.length ? isi.map(([id, n, d]) => '<div class="br"><button class="bulat" data-d="' + id + '" aria-label="Dengarkan ' + esc(n) + '">' + IK('i-play') + '</button><span class="tx"><b>' + esc(n) + '</b><small>' + esc(d) + '</small></span><button class="kecilbtn" data-p="' + id + '" data-n="' + esc(n) + '">Pasang</button></div>').join('') : '<p class="muted kecil">Belum ada suara milikmu.</p>') + '</div>' +
+    (katSnd === 'Punyaku' ? '<button class="btn ghost small" id="sndTambah"><span>+ Tambah suara sendiri (MP3)</span></button>' : '') +
+    (S.suara.length ? '<h3>Terpasang</h3><div class="chips">' + S.suara.map((s, i) => '<button class="chip2" data-x="' + i + '">' + fmt1(s.t) + ' · ' + esc(s.nama) + ' ✕</button>').join('') + '</div>' : ''));
+  e.panel.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { katSnd = b.dataset.c; panelSuara(); });
+  e.panel.querySelectorAll('[data-d]').forEach(b => b.onclick = () => bufSuara(b.dataset.d).then(putarBuf).catch(() => galatE('Suara gagal diputar.')));
+  e.panel.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { if (!S.klip.length) return pesan('Tambah video dulu.'); S.suara.push({ u: nid++, t: +gWaktu.toFixed(2), id: b.dataset.p, nama: b.dataset.n }); getar(15); panelSuara(); pesan(b.dataset.n + ' dipasang di ' + fmt1(gWaktu)); });
+  e.panel.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { S.suara.splice(+b.dataset.x, 1); panelSuara(); });
+  const t = $('sndTambah'); if (t) t.onclick = () => e.fSuara.click();
+}
+function panelWm() {
+  P('<input class="isian s" id="wTeks" placeholder="Teks watermark, mis. @nyalakan.ai" maxlength="40" value="' + esc(S.wm.teks) + '">' +
+    '<div class="dua"><button class="btn ghost small" id="wLogo"><span>' + (S.wm.logoImg ? 'Ganti logo' : '+ Pilih logo') + '</span></button><button class="btn ghost small" id="wHapusLogo"' + (S.wm.logoImg ? '' : ' disabled') + '><span>Hapus logo</span></button></div>' +
+    '<label class="muted kecil labelrng">Transparan<input class="rng" id="wAlfa" type="range" min="20" max="100" value="' + Math.round(S.wm.alfa * 100) + '"></label>' +
+    '<h3>Posisi (tahan & geser watermark di video)</h3><div class="chips">' + S.wm.kunci.map((k, i) => '<button class="chip2' + (k === kunciAktif(gWaktu) ? ' on' : '') + '" data-k="' + i + '">' + fmt1(k.t) + (i ? ' ✕' : '') + '</button>').join('') + '</div>' +
+    '<button class="btn ghost small" id="wPindah"><span>+ Pindah posisi mulai detik ' + fmt1(gWaktu) + '</span></button><p class="muted kecil">Kalau watermark menutupi gambar di detik tertentu: putar ke detik itu, tekan tombol di atas, lalu geser watermark ke tempat kosong.</p>');
+  $('wTeks').oninput = ev => { S.wm.teks = ev.target.value; simpanWm(); segarE(); };
+  $('wAlfa').oninput = ev => { S.wm.alfa = +ev.target.value / 100; simpanWm(); segarE(); };
+  $('wLogo').onclick = () => e.fLogo.click();
+  $('wHapusLogo').onclick = () => { S.wm.logoImg = null; S.wm.logo = null; panelWm(); segarE(); };
+  $('wPindah').onclick = () => { const t = +gWaktu.toFixed(2), k = kunciAktif(t); if (Math.abs(k.t - t) < 0.2) return pesan('Sudah ada titik di detik ini. Geser saja watermark-nya.'); S.wm.kunci.push({ t, x: k.x, y: k.y }); S.wm.kunci.sort((a, b) => a.t - b.t); getar(15); panelWm(); segarE(); };
+  e.panel.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const i = +b.dataset.k; if (i && confirmHapusKunci(i)) return; lompat(S.wm.kunci[i].t).then(panelWm); });
+}
+function confirmHapusKunci(i) { if (Math.abs(S.wm.kunci[i].t - gWaktu) < 0.05) { S.wm.kunci.splice(i, 1); panelWm(); segarE(); return true; } return false; }
+e.fLogo.onchange = () => {
+  const f = e.fLogo.files[0]; e.fLogo.value = ''; if (!f) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 3 * 1024 * 1024) return galatE('Logo harus PNG, JPG, atau WebP, maksimal 3 MB.');
+  const img = new Image(); img.onload = () => { S.wm.logoImg = img; S.wm.logo = f; panelWm(); segarE(); }; img.onerror = () => galatE('Logo tidak bisa dibuka.'); img.src = URL.createObjectURL(f);
+};
+/* seret watermark di video */
+let seret = null;
+const posKanvas = ev => { const r = e.lapis.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * 720, y: (ev.clientY - r.top) / r.height * 1280 }; };
+e.lapis.addEventListener('pointerdown', ev => {
+  if (alatAktif !== 'watermark') return; const p = posKanvas(ev), kotak = gambarWm(ctxL, gWaktu, false); segarE();
+  if (kotak && p.x > kotak.x - 30 && p.x < kotak.x + kotak.w + 30 && p.y > kotak.y - 30 && p.y < kotak.y + kotak.h + 30) { if (main) jeda(); seret = { dx: p.x - (kotak.x + kotak.w / 2), dy: p.y - (kotak.y + kotak.h / 2) }; e.lapis.setPointerCapture(ev.pointerId); }
+});
+e.lapis.addEventListener('pointermove', ev => {
+  if (!seret) return; const p = posKanvas(ev), k = kunciAktif(gWaktu);
+  let x = (p.x - seret.dx) / 720, y = (p.y - seret.dy) / 1280;
+  for (const m of [0.1, 0.5, 0.9]) { if (Math.abs(x - m) < 0.02) x = m; if (Math.abs(y - m) < 0.015) y = m; }   // magnet ke pinggir dan tengah
+  if ((x === 0.5 || y === 0.9 || y === 0.1) && (k.x !== x || k.y !== y)) getar(6);
+  k.x = Math.max(0, Math.min(1, x)); k.y = Math.max(0, Math.min(1, y)); segarE();
+});
+['pointerup', 'pointercancel'].forEach(n => e.lapis.addEventListener(n, () => seret = null));
+
+/* ---------- ffmpeg: siapkan file sumber ---------- */
+let logFF = '';
+async function tulisSumber(sudah) {
+  for (const k of S.klip) if (!sudah[k.sumber]) {
+    const nama = 'src' + Object.keys(sudah).length + '.mp4'; await ff.writeFile(nama, new Uint8Array(await k.blob.arrayBuffer()));
+    logFF = ''; await ff.exec(['-hide_banner', '-i', nama]).catch(() => {}); sudah[k.sumber] = { nama, suara: /Audio:/.test(logFF) };
+  }
+  return sudah;
+}
+async function normalkan(sumber, suaraSaja, p0, p1) {
+  const keluar = [];
+  for (let i = 0; i < S.klip.length; i++) {
+    const k = S.klip[i], s = sumber[k.sumber], d = durK(k).toFixed(3), out = (suaraSaja ? 'na' : 'n') + i + (suaraSaja ? '.m4a' : '.mp4');
+    eStat((suaraSaja ? 'Mengambil suara klip ' : 'Menyiapkan klip ') + (i + 1) + ' dari ' + S.klip.length + '...', p0 + (p1 - p0) * i / S.klip.length);
+    const masuk = ['-ss', '' + k.in, '-t', d, '-i', s.nama]; let diam2 = [];
+    if (!s.suara) { await ff.writeFile('diam' + i + '.wav', keWav(new AudioBuffer({ length: Math.ceil(44100 * (+d + 0.5)), sampleRate: 44100, numberOfChannels: 2 }))); diam2 = ['-i', 'diam' + i + '.wav']; }
+    if (suaraSaja) await jalan([...masuk, ...diam2, '-map', s.suara ? '0:a:0' : '1:a:0', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '48k', '-t', d, out]);
+    else await jalan([...masuk, ...diam2, '-map', '0:v:0', '-map', s.suara ? '0:a:0' : '1:a:0', '-vf', potongVF(1) + ',fps=30', '-af', 'aresample=44100', '-t', d, ...KELUAR, out]);
+    keluar.push(out);
+  }
+  return keluar;
+}
+/* rangkai: concat untuk "langsung", xfade/acrossfade untuk transisi */
+function rangkai(n, suaraSaja) {
+  const f = []; for (let i = 0; i < n; i++) { if (!suaraSaja) f.push('[' + i + ':v]settb=AVTB,fps=30,format=yuv420p[v' + i + ']'); f.push('[' + i + ':a]aformat=sample_rates=' + (suaraSaja ? 16000 : 44100) + ':channel_layouts=' + (suaraSaja ? 'mono' : 'stereo') + '[a' + i + ']'); }
+  let vl = '[v0]', al = '[a0]', len = durK(S.klip[0]);
+  for (let i = 1; i < n; i++) {
+    const tr = S.tr[i - 1], D = lamaTr(i - 1);
+    if (!D) { if (!suaraSaja) f.push(vl + '[v' + i + ']concat=n=2:v=1:a=0[x' + i + ']'); f.push(al + '[a' + i + ']concat=n=2:v=0:a=1[y' + i + ']'); len += durK(S.klip[i]); }
+    else { if (!suaraSaja) f.push(vl + '[v' + i + ']xfade=transition=' + tr + ':duration=' + D.toFixed(3) + ':offset=' + (len - D).toFixed(3) + '[x' + i + ']'); f.push(al + '[a' + i + ']acrossfade=d=' + D.toFixed(3) + '[y' + i + ']'); len += durK(S.klip[i]) - D; }
+    vl = '[x' + i + ']'; al = '[y' + i + ']';
+  }
+  return { f, vl, al };
+}
+async function siapFF() { await siapkanFF(); if (!ff._log) { ff.on('log', ({ message }) => logFF += message + '\n'); ff._log = 1; } }
+async function bersihFF() { try { for (const f of await ff.listDir('/')) if (!f.isDir) await ff.deleteFile(f.name); } catch (er) {} }
+
+/* ---------- subtitle otomatis ---------- */
+async function subOtomatis() {
+  if (!S.klip.length) return pesan('Tambah video dulu.');
+  if (!pin) return galatE('Isi PIN dulu di menu Clipper supaya subtitle otomatis bisa dipakai.');
+  const b = $('sAuto'); sibuk(b, true, 'Mendengarkan...'); galatE('');
+  try {
+    await siapFF(); const src = await tulisSumber({}), na = await normalkan(src, true, 0.05, 0.4), r = rangkai(na.length, true);
+    eStat('Menggabungkan suara...', 0.45);
+    await jalan([...na.flatMap(x => ['-i', x]), '-filter_complex', r.f.join(';'), '-map', r.al, '-c:a', 'aac', '-b:a', '48k', 'suara.m4a']);
+    const data = await ff.readFile('suara.m4a'); if (data.length > 20 * 1024 * 1024) throw new Error('Suara video terlalu panjang untuk subtitle otomatis.');
+    eStat('Mengubah suara jadi tulisan...', 0.7);
+    const fd = new FormData(); fd.append('file', new Blob([data.buffer], { type: 'audio/mp4' }), 'a.m4a');
+    const res = await fetch(WORKER + '/transkrip', { method: 'POST', headers: { 'X-PIN': pin }, body: fd }), d = await res.json().catch(() => ({ ok: false }));
+    if (!d.ok) throw new Error(d.pesan || 'Subtitle otomatis gagal.');
+    const potong = [];  // pecah kalimat panjang jadi maksimal 5 kata supaya enak dibaca di HP
+    for (const s of d.data) { const kata = s.kata && s.kata.length ? s.kata : null;
+      if (kata && kata.length > 5) for (let i = 0; i < kata.length; i += 5) { const g = kata.slice(i, i + 5); potong.push({ a: g[0].a, b: g[g.length - 1].b, teks: g.map(x => x.w.trim()).join(' '), kata: g }); }
+      else potong.push({ a: s.a, b: s.b, teks: s.teks, kata }); }
+    S.subs = potong.filter(s => s.teks); eStat('Subtitle selesai. Ketuk kalimat untuk mengubah.', 1); setTimeout(() => eStat(''), 2500);
+    panelSubtitle(); segarE();
+  } catch (er) { eStat(''); galatE(er.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : er.message); }
+  finally { await bersihFF(); const b2 = $('sAuto'); if (b2) sibuk(b2, false); }
+}
+
+/* ---------- simpan video akhir ---------- */
+const kePng = async kanvas => new Uint8Array(await (await new Promise(r => kanvas.toBlob(r, 'image/png'))).arrayBuffer());
+async function simpanEdit() {
+  if (!S.klip.length) return; jeda(); galatE(''); e.eHasil.innerHTML = '';
+  sibuk(e.btnSimpanEdit, true, 'Memproses...');
+  try {
+    await siapFF(); eStat('Menyiapkan...', 0.03);
+    const src = await tulisSumber({}), nv = await normalkan(src, false, 0.05, 0.55), n = nv.length, r = rangkai(n, false), masuk = nv.flatMap(x => ['-i', x]);
+    let idx = n, vl = r.vl; const kan = document.createElement('canvas'); kan.width = 720; kan.height = 1280; const cx = kan.getContext('2d');
+    eStat('Menyiapkan subtitle dan watermark...', 0.6);
+    const lapisan = [];   // [mulai, selesai, gambar]
+    for (const s of S.subs) {
+      if (S.gaya === 'menyala') { const kt = s.kata && s.kata.length ? s.kata : s.teks.split(/\s+/).map((w, i, a) => ({ a: s.a + (s.b - s.a) * i / a.length, b: s.a + (s.b - s.a) * (i + 1) / a.length }));
+        for (const k of kt) { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, (k.a + k.b) / 2); lapisan.push([k.a, k.b, await kePng(kan)]); } }
+      else { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, s.a); lapisan.push([s.a, s.b, await kePng(kan)]); }
+    }
+    if (S.wm.teks || S.wm.logoImg) for (let i = 0; i < S.wm.kunci.length; i++) { const k = S.wm.kunci[i], b = S.wm.kunci[i + 1] ? S.wm.kunci[i + 1].t : total() + 1; cx.clearRect(0, 0, 720, 1280); gambarWm(cx, k.t, false); lapisan.push([k.t, b, await kePng(kan)]); }
+    for (const L of lapisan) { const nama = 'L' + idx + '.png'; await ff.writeFile(nama, L[2]); masuk.push('-i', nama);
+      r.f.push(vl + '[' + idx + ':v]overlay=0:0:enable=\'between(t,' + L[0].toFixed(3) + ',' + L[1].toFixed(3) + ')\'[o' + idx + ']'); vl = '[o' + idx + ']'; idx++; }
+    let al = r.al;
+    if (S.suara.length) { const lbl = [];
+      for (const s of S.suara) { const nama = 'S' + idx + '.wav'; await ff.writeFile(nama, keWav(await bufSuara(s.id))); masuk.push('-i', nama); const ms = Math.round(s.t * 1000);
+        r.f.push('[' + idx + ':a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=' + ms + '|' + ms + '[s' + idx + ']'); lbl.push('[s' + idx + ']'); idx++; }
+      r.f.push(al + lbl.join('') + 'amix=inputs=' + (lbl.length + 1) + ':duration=first:dropout_transition=0,volume=' + (lbl.length + 1) + '[am]'); al = '[am]'; }
+    eStat('Membuat video akhir... (bagian paling lama)', 0.7);
+    ff.on('progress', pr); logFF = '';
+    try { await jalan([...masuk, '-filter_complex', r.f.join(';'), '-map', vl, '-map', al, ...KELUAR, '-movflags', '+faststart', 'hasil.mp4']); }
+    catch (er) { const m = logFF.match(/transition[^\n]*?'?(\w+)'?/i); throw new Error(m && /not|invalid|unable/i.test(logFF) ? 'Ada transisi yang belum didukung alat pemotong ini. Ganti dengan transisi lain (mis. Fade), lalu simpan lagi.' : 'Video gagal dibuat. Coba kurangi jumlah klip atau subtitle, lalu simpan lagi.'); }
+    ff.off('progress', pr);
+    const data = await ff.readFile('hasil.mp4'), blob = new Blob([data.buffer], { type: 'video/mp4' }), u = URL.createObjectURL(blob), nama = 'ClipperKu_' + new Date().toISOString().slice(0, 16).replace(/\D/g, '') + '.mp4';
+    e.eHasil.innerHTML = '<div class="hasilv"><h3>Video siap · ' + (blob.size / 1048576).toFixed(1) + ' MB</h3><video src="' + u + '" controls playsinline></video><a class="btn gold" href="' + u + '" download="' + nama + '"><svg><use href="#i-down"/></svg><span>Unduh ke galeri</span></a>' +
+      (iOS ? '<p class="kecil">Di iPhone/iPad: putar videonya, tekan Bagikan, lalu Simpan Video.</p>' : '') + '</div>';
+    eStat('Berhasil! Video siap diunduh.', 1); clearTimeout(tLamaE); e.eHasil.scrollIntoView({ behavior: 'smooth' });
+  } catch (er) { try { ff.off('progress', pr); } catch (x) {} eStat(''); galatE(er.message || 'Gagal membuat video.'); }
+  finally { await bersihFF(); sibuk(e.btnSimpanEdit, false); }
+}
+function pr({ progress }) { if (progress > 0 && progress <= 1) eStat('Membuat video akhir... ' + Math.round(progress * 100) + '%', 0.7 + 0.29 * progress); }
+e.btnSimpanEdit.onclick = simpanEdit;
+gambarStrip(); bukaAlat('potong');
