@@ -420,15 +420,24 @@ async function siapkanFF() {
   throw new Error('Alat pemotong tidak bisa dijalankan di perangkat ini. [kode B: ' + akhir.slice(0, 80) + ']');
 }
 /* info video disimpan 1 jam: kalau proses gagal lalu diulang, jatah tidak terpotong lagi */
-const simpananInfo = {};
+let simpananInfo = {}; try { simpananInfo = JSON.parse(localStorage.getItem('ck_info') || '{}'); } catch (er) {}
+const simpanInfo = () => { try { const t = Date.now(); Object.keys(simpananInfo).forEach(k => { if (t - simpananInfo[k].t > 3600e3) delete simpananInfo[k]; }); localStorage.setItem('ck_info', JSON.stringify(simpananInfo)); } catch (er) {} };
+/* unduh langsung dari HP dulu (YouTube menolak server Cloudflare), kalau ditolak baru lewat Worker */
+let jalurLangsung = true;
+async function ambilPotong(url, a, b) {
+  if (jalurLangsung) try { const r = await fetch(url + '&range=' + a + '-' + b); if (r.ok) return r; } catch (er) {}
+  jalurLangsung = false;
+  const r = await fetch(WORKER + '/ambil?u=' + encodeURIComponent(url), { headers: { 'X-PIN': pin, Range: 'bytes=' + a + '-' + b } });
+  if (!r.ok) throw new Error('YouTube menolak mengirim videonya (kode ' + r.status + '). [kode D]');
+  return r;
+}
 async function unduh(src, nama, label, p0, p1) {
   if (src.size > MAKS) throw new Error('Video terlalu besar. Pilih video yang lebih pendek (di bawah sekitar 10 menit).');
   const total = src.size, isi = total ? new Uint8Array(total) : null, potong = [];
   let pos = 0;
   while (true) {
     const akhirB = total ? Math.min(pos + POTONG, total) - 1 : pos + POTONG - 1;
-    const r = await fetch(WORKER + '/ambil?u=' + encodeURIComponent(src.url), { headers: { 'X-PIN': pin, Range: 'bytes=' + pos + '-' + akhirB } });
-    if (!r.ok) throw new Error('Video gagal diunduh (kode ' + r.status + '). Coba tampilkan ulang lalu ambil lagi.');
+    const r = await ambilPotong(src.url, pos, akhirB);
     const a = new Uint8Array(await r.arrayBuffer());
     if (isi) isi.set(a, pos); else potong.push(a);
     pos += a.length;
@@ -493,7 +502,7 @@ c.btnProses.onclick = async () => {
   try {
     await siapkanFF();   // siapkan alat dulu: kalau gagal, jatah tidak terpakai
     let info = simpananInfo[vid];
-    if (!info || Date.now() - info.t > 3600e3) { status('Meminta link video ke server...', 0.03); info = { t: Date.now(), d: await api('/info', { id: vid }) }; simpananInfo[vid] = info; tulisKuota(info.d.sisa); }
+    if (!info || Date.now() - info.t > 3600e3) { status('Meminta link video ke server...', 0.03); info = { t: Date.now(), d: await api('/info', { id: vid }) }; simpananInfo[vid] = info; simpanInfo(); tulisKuota(info.d.sisa); }
     info = info.d;
     const hd = !!info.video;
     if (hd) { await unduh(info.video, 'v.mp4', 'Mengunduh gambar video...', 0.05, 0.4); await unduh(info.audio, 'a.m4a', 'Mengunduh suara video...', 0.4, 0.5); }
