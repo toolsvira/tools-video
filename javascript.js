@@ -402,15 +402,25 @@ async function buatSuara(jenis, dtk) {
 const gambarHitam = () => new Promise(r => { const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').fillRect(0, 0, W, H); k.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png'); });
 
 /* ---------- alat pemotong (ffmpeg di browser) ---------- */
-const muatSkrip = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+const muatSkrip = src => new Promise((ok, no) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('skrip')); }; document.head.appendChild(s); });
+/* alat pemotong (ffmpeg.wasm). Dicoba 2 cara: inti versi biasa (UMD), lalu versi modul (ESM) */
 async function siapkanFF() {
   if (ff) return ff;
-  status('Mengunduh alat pemotong (sekali saja, sekitar 30 MB)...', 0.02);
-  await muatSkrip(FF + 'ffmpeg.js'); await muatSkrip(FU);
-  const { toBlobURL } = FFmpegUtil, f = new FFmpegWASM.FFmpeg();
-  await f.load({ classWorkerURL: await toBlobURL(FF + '814.ffmpeg.js', 'text/javascript'), coreURL: await toBlobURL(FC + 'ffmpeg-core.js', 'text/javascript'), wasmURL: await toBlobURL(FC + 'ffmpeg-core.wasm', 'application/wasm') });
-  return ff = f;
+  const lapor = (t, p) => (typeof eStat === 'function' && !e.eStatus.hidden ? eStat : status)(t, p);
+  lapor('Mengunduh alat pemotong (sekali saja, sekitar 30 MB)...', 0.02);
+  try { await muatSkrip(FF + 'ffmpeg.js'); await muatSkrip(FU); }
+  catch (er) { throw new Error('Alat pemotong gagal diunduh. Cek internet (coba data seluler), lalu ulangi. [kode A]'); }
+  const { toBlobURL } = FFmpegUtil, kerja = await toBlobURL(FF + '814.ffmpeg.js', 'text/javascript'), wasm = await toBlobURL(FC + 'ffmpeg-core.wasm', 'application/wasm');
+  let akhir = '';
+  for (const inti of [FC, FC.replace('/umd/', '/esm/')]) {
+    const f = new FFmpegWASM.FFmpeg();
+    try { await f.load({ classWorkerURL: kerja, coreURL: await toBlobURL(inti + 'ffmpeg-core.js', 'text/javascript'), wasmURL: wasm }); return ff = f; }
+    catch (er) { akhir = (er && (er.message || er)) + ''; try { f.terminate(); } catch (x) {} }
+  }
+  throw new Error('Alat pemotong tidak bisa dijalankan di perangkat ini. [kode B: ' + akhir.slice(0, 80) + ']');
 }
+/* info video disimpan 1 jam: kalau proses gagal lalu diulang, jatah tidak terpotong lagi */
+const simpananInfo = {};
 async function unduh(src, nama, label, p0, p1) {
   if (src.size > MAKS) throw new Error('Video terlalu besar. Pilih video yang lebih pendek (di bawah sekitar 10 menit).');
   const total = src.size, isi = total ? new Uint8Array(total) : null, potong = [];
@@ -481,9 +491,10 @@ c.btnProses.onclick = async () => {
   if (!bag.length || sibukProses) return;
   galatC(''); sibukProses = true; sibuk(c.btnProses, true, 'Sedang memproses...'); c.btnTampil.disabled = true;
   try {
-    status('Meminta link video ke server...', 0.01);
-    const info = await api('/info', { id: vid }); tulisKuota(info.sisa);
-    await siapkanFF();
+    await siapkanFF();   // siapkan alat dulu: kalau gagal, jatah tidak terpakai
+    let info = simpananInfo[vid];
+    if (!info || Date.now() - info.t > 3600e3) { status('Meminta link video ke server...', 0.03); info = { t: Date.now(), d: await api('/info', { id: vid }) }; simpananInfo[vid] = info; tulisKuota(info.d.sisa); }
+    info = info.d;
     const hd = !!info.video;
     if (hd) { await unduh(info.video, 'v.mp4', 'Mengunduh gambar video...', 0.05, 0.4); await unduh(info.audio, 'a.m4a', 'Mengunduh suara video...', 0.4, 0.5); }
     else await unduh(info.gabung, 'g.mp4', 'Mengunduh video (versi 360p)...', 0.05, 0.5);
@@ -498,7 +509,7 @@ c.btnProses.onclick = async () => {
     status('Berhasil! Video siap disimpan' + (hd ? '.' : ' (kualitas 360p, versi HD tidak tersedia untuk video ini).'), 1);
     clearTimeout(tLama);
   } catch (e) {
-    status(''); galatC(e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video.'));
+    status(''); galatC(e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video. [kode C: ' + String(e).slice(0, 60) + ']'));
   } finally {
     try { for (const f of await ff?.listDir('/') || []) if (!f.isDir) await ff.deleteFile(f.name); } catch (e) {}
     sibukProses = false; sibuk(c.btnProses, false); c.btnTampil.disabled = false; gambarDaftar();
