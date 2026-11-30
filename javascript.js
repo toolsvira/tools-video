@@ -271,7 +271,7 @@ const FF = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/', FU = 'https://u
 const W = 720, H = 1280, POTONG = 8 * 1024 * 1024, MAKS = 250 * 1024 * 1024;
 const EFEK = { none: 'Tanpa efek', freeze: 'Freeze + Zoom', ulang: 'Ulang 3x', lambat: 'Lambat', putus: 'Potong mendadak' };
 const SUARA = { dum: 'Dum dum dum', jangkrik: 'Jangkrik', bruh: 'Bruh', diam: 'Tanpa suara' };
-const c = {}; ['btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
+const c = {}; ['btnTempel','btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
 let pin = '', player = null, vid = '', bag = [], mulai = null, gabung = true, ff = null, hasilUrl = [], sibukProses = false;
 try { pin = localStorage.getItem('ck_pin') || ''; } catch (e) {}
 
@@ -292,7 +292,7 @@ function bukaLayar(k) {
   $('btnKembali').hidden = k === 'home'; $('logo').style.display = k === 'home' ? '' : 'none';
   $('judul').innerHTML = k === 'home' ? 'Clipper<span class="aksen">Ku</span>' : JUDUL[k];
   if (k !== 'clip' && player && player.pauseVideo) player.pauseVideo();
-  if (k !== 'edit' && typeof jeda === 'function') jeda();
+  if (k !== 'edit') try { jeda(); } catch (er) {}
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('[data-ke]').forEach(b => b.onclick = () => bukaLayar(b.dataset.ke));
@@ -340,6 +340,23 @@ c.btnTampil.onclick = async () => {
   } catch (e) { galatC('Pemutar YouTube gagal dimuat. Cek internet lalu coba lagi.'); }
   finally { sibuk(c.btnTampil, false); }
 };
+/* tombol Tempel: baca link yang disalin lalu langsung tampilkan */
+c.btnTempel.onclick = async () => {
+  galatC('');
+  try { const t = await navigator.clipboard.readText(); if (!idDari(t)) return galatC('Yang tersalin bukan link YouTube. Salin link dari YouTube dulu.'); c.link.value = t.trim(); c.btnTampil.click(); }
+  catch (er) { c.link.focus(); galatC('Izin membaca salinan ditolak. Tekan lama kolom link lalu pilih Tempel.'); }
+};
+c.link.addEventListener('paste', () => setTimeout(() => { if (idDari(c.link.value)) c.btnTampil.click(); }, 50));
+/* dibagikan dari aplikasi YouTube (Android, aplikasi terpasang) */
+(() => {
+  const q = new URLSearchParams(location.search), teks = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
+  if (!teks) return;
+  history.replaceState(null, '', location.pathname);
+  const m = teks.match(/https?:\/\/\S+/g) || [], link = m.find(x => idDari(x)) || (idDari(teks) ? teks : '');
+  if (!link) return;
+  bukaLayar('clip'); c.link.value = link;
+  if (pin) c.btnTampil.click(); else galatC('Masukkan PIN dulu, lalu tekan Tampilkan.');
+})();
 setInterval(() => { if (player && player.getCurrentTime && !c.panelClip.hidden) c.jam.textContent = fmt1(player.getCurrentTime() || 0) + (mulai != null ? '  (mulai ' + fmt1(mulai) + ')' : ''); }, 200);
 const kini = () => (player && player.getCurrentTime ? +player.getCurrentTime().toFixed(2) : 0);
 const geserYT = d => { if (!player || !player.seekTo) return; player.pauseVideo(); player.seekTo(Math.max(0, kini() + d), true); getar(8); };
