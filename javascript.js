@@ -420,31 +420,29 @@ async function siapkanFF() {
   throw new Error('Alat pemotong tidak bisa dijalankan di perangkat ini. [kode B: ' + akhir.slice(0, 80) + ']');
 }
 /* info video disimpan 1 jam: kalau proses gagal lalu diulang, jatah tidak terpotong lagi */
-let simpananInfo = {}; try { simpananInfo = JSON.parse(localStorage.getItem('ck_info') || '{}'); } catch (er) {}
-const simpanInfo = () => { try { const t = Date.now(); Object.keys(simpananInfo).forEach(k => { if (t - simpananInfo[k].t > 3600e3) delete simpananInfo[k]; }); localStorage.setItem('ck_info', JSON.stringify(simpananInfo)); } catch (er) {} };
-/* unduh langsung dari HP dulu (YouTube menolak server Cloudflare), kalau ditolak baru lewat Worker */
-let jalurLangsung = true;
-async function ambilPotong(url, a, b) {
-  if (jalurLangsung) try { const r = await fetch(url + '&range=' + a + '-' + b); if (r.ok) return r; } catch (er) {}
-  jalurLangsung = false;
-  const r = await fetch(WORKER + '/ambil?u=' + encodeURIComponent(url), { headers: { 'X-PIN': pin, Range: 'bytes=' + a + '-' + b } });
-  if (!r.ok) throw new Error('YouTube menolak mengirim videonya (kode ' + r.status + '). [kode D]');
-  return r;
+let simpananInfo = {}; try { simpananInfo = JSON.parse(localStorage.getItem('ck_info2') || '{}'); } catch (er) {}
+const simpanInfo = () => { try { const t = Date.now(); Object.keys(simpananInfo).forEach(k => { if (t - simpananInfo[k].t > 3600e3) delete simpananInfo[k]; }); localStorage.setItem('ck_info2', JSON.stringify(simpananInfo)); } catch (er) {} };
+/* unduh file hasil olahan server: coba langsung dari HP dulu, kalau ditolak lewat Worker */
+async function unduh(url, nama, label, p0, p1) {
+  let r = null;
+  try { r = await fetch(url); if (!r.ok) r = null; } catch (er) { r = null; }
+  if (!r) { r = await fetch(WORKER + '/ambil?u=' + encodeURIComponent(url), { headers: { 'X-PIN': pin } }); if (!r.ok) throw new Error('Video gagal diunduh (kode ' + r.status + '). Coba lagi sebentar. [kode D]'); }
+  const total = +r.headers.get('Content-Length') || 0, baca = r.body.getReader(), bag2 = []; let pos = 0;
+  while (true) { const { done, value } = await baca.read(); if (done) break; bag2.push(value); pos += value.length;
+    if (pos > MAKS) { baca.cancel(); throw new Error('Video terlalu besar. Pilih video yang lebih pendek (di bawah sekitar 10 menit).'); }
+    status(label + ' ' + (total ? Math.round(pos / total * 100) + '%' : (pos / 1048576).toFixed(1) + ' MB'), total ? p0 + (p1 - p0) * pos / total : p0); }
+  await ff.writeFile(nama, new Uint8Array(await new Blob(bag2).arrayBuffer()));
 }
-async function unduh(src, nama, label, p0, p1) {
-  if (src.size > MAKS) throw new Error('Video terlalu besar. Pilih video yang lebih pendek (di bawah sekitar 10 menit).');
-  const total = src.size, isi = total ? new Uint8Array(total) : null, potong = [];
-  let pos = 0;
-  while (true) {
-    const akhirB = total ? Math.min(pos + POTONG, total) - 1 : pos + POTONG - 1;
-    const r = await ambilPotong(src.url, pos, akhirB);
-    const a = new Uint8Array(await r.arrayBuffer());
-    if (isi) isi.set(a, pos); else potong.push(a);
-    pos += a.length;
-    status(label + ' ' + (total ? Math.round(pos / total * 100) + '%' : Math.round(pos / 1048576) + ' MB'), total ? p0 + (p1 - p0) * pos / total : p0);
-    if ((total && pos >= total) || !a.length || (!total && a.length < POTONG)) break;
+/* tunggu server selesai mengolah video (cek tiap 3 detik, maksimal sekitar 4 menit) */
+async function tungguOlah(kode) {
+  for (let i = 0; i < 80; i++) {
+    const p = await api('/progres?id=' + encodeURIComponent(kode));
+    if (p.pesan) throw new Error(p.pesan);
+    if (p.selesai) return p.url;
+    status('Server sedang menyiapkan video... ' + Math.round(p.persen) + '%', 0.04 + 0.1 * p.persen / 100);
+    await new Promise(r => setTimeout(r, 3000));
   }
-  await ff.writeFile(nama, isi ? isi.subarray(0, pos) : new Uint8Array(await new Blob(potong).arrayBuffer()));
+  throw new Error('Server terlalu lama menyiapkan video. Coba lagi beberapa menit lagi (jatah tidak terpotong lagi selama 1 jam).');
 }
 const KELUAR = ['-r', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k', '-video_track_timescale', '15360'];
 const potongVF = z => { const w = Math.round(W * z / 2) * 2, h = Math.round(H * z / 2) * 2; return 'scale=' + w + ':' + h + ':force_original_aspect_ratio=increase,crop=' + W + ':' + H + ',setsar=1'; };
@@ -504,9 +502,8 @@ c.btnProses.onclick = async () => {
     let info = simpananInfo[vid];
     if (!info || Date.now() - info.t > 3600e3) { status('Meminta link video ke server...', 0.03); info = { t: Date.now(), d: await api('/info', { id: vid }) }; simpananInfo[vid] = info; simpanInfo(); tulisKuota(info.d.sisa); }
     info = info.d;
-    const hd = !!info.video;
-    if (hd) { await unduh(info.video, 'v.mp4', 'Mengunduh gambar video...', 0.05, 0.4); await unduh(info.audio, 'a.m4a', 'Mengunduh suara video...', 0.4, 0.5); }
-    else await unduh(info.gabung, 'g.mp4', 'Mengunduh video (versi 360p)...', 0.05, 0.5);
+    const hd = false;    // file dari server sudah berisi gambar + suara (720p)
+    await unduh(await tungguOlah(info.kode), 'g.mp4', 'Mengunduh video...', 0.15, 0.5);
     const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
     for (let i = 0; i < bag.length; i++) {
       status('Memotong bagian ' + (i + 1) + ' dari ' + bag.length + '...', 0.5 + 0.45 * i / bag.length);
@@ -515,7 +512,7 @@ c.btnProses.onclick = async () => {
     }
     if (gabung) { status('Menggabungkan semua bagian...', 0.96); berkas.push([await satukan(semua, 'hasil.mp4'), dasar + '_ClipperKu.mp4']); }
     tampilHasil(berkas);
-    status('Berhasil! Video siap disimpan' + (hd ? '.' : ' (kualitas 360p, versi HD tidak tersedia untuk video ini).'), 1);
+    status('Berhasil! Video siap disimpan.', 1);
     clearTimeout(tLama);
   } catch (e) {
     status(''); galatC(e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video. [kode C: ' + String(e).slice(0, 60) + ']'));
