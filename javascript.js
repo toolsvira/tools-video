@@ -502,6 +502,7 @@ c.hasilClip.onclick = async e => {
 c.btnProses.onclick = async () => {
   if (!bag.length || sibukProses) return;
   galatC(''); sibukProses = true; sibuk(c.btnProses, true, 'Sedang memproses...'); c.btnTampil.disabled = true;
+  c.status.classList.remove('gagal'); status('Memulai...', 0.01); c.status.scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
     await siapkanFF();   // siapkan alat dulu: kalau gagal, jatah tidak terpakai
     let info = simpananInfo[vid];
@@ -520,7 +521,10 @@ c.btnProses.onclick = async () => {
     status('Berhasil! Video siap disimpan.', 1);
     clearTimeout(tLama);
   } catch (e) {
-    status(''); galatC(e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video. [kode C: ' + String(e).slice(0, 60) + ']'));
+    // pesan gagal ditampilkan di kartu proses, tepat di bawah tombol Ambil (bukan di atas layar)
+    clearTimeout(tLama); c.status.hidden = false; c.status.classList.add('gagal'); c.pita.style.width = '0';
+    c.statusTeks.textContent = 'Gagal: ' + (e.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : (e.message || 'Gagal memproses video. [kode C: ' + String(e).slice(0, 60) + ']'));
+    c.status.scrollIntoView({ behavior: 'smooth', block: 'center' }); getar(60);
   } finally {
     try { for (const f of await ff?.listDir('/') || []) if (!f.isDir) await ff.deleteFile(f.name); } catch (e) {}
     sibukProses = false; sibuk(c.btnProses, false); c.btnTampil.disabled = false; gambarDaftar();
