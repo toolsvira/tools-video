@@ -271,7 +271,7 @@ const FF = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/', FU = 'https://u
 const W = 720, H = 1280, POTONG = 8 * 1024 * 1024, MAKS = 250 * 1024 * 1024;
 const EFEK = { none: 'Tanpa efek', freeze: 'Freeze + Zoom', ulang: 'Ulang 3x', lambat: 'Lambat', putus: 'Potong mendadak' };
 const SUARA = { dum: 'Dum dum dum', jangkrik: 'Jangkrik', bruh: 'Bruh', diam: 'Tanpa suara' };
-const c = {}; ['btnTempel','btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
+const c = {}; ['btnReset','garis','garisTot','dlg','dlgTeks','dlgBatal','dlgYa','btnTempel','btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
 let pin = '', player = null, vid = '', bag = [], mulai = null, gabung = true, ff = null, hasilUrl = [], sibukProses = false;
 try { pin = localStorage.getItem('ck_pin') || ''; } catch (e) {}
 
@@ -297,6 +297,23 @@ function bukaLayar(k) {
 }
 document.querySelectorAll('[data-ke]').forEach(b => b.onclick = () => bukaLayar(b.dataset.ke));
 $('btnKembali').onclick = () => bukaLayar('home');
+
+/* ---------- Mulai baru (ikon putar): selalu tanya dulu ---------- */
+c.btnReset.onclick = () => {
+  if (sibukProses) return pesan('Tunggu proses selesai dulu.');
+  c.dlgTeks.textContent = hasilBlob.length && !hasilAman ? hasilBlob.length + ' hasil belum diunduh atau dikirim ke Edit Video. Kalau dibersihkan, hasil ini hilang.' : 'Bersihkan link dan bagian yang ditandai?';
+  c.dlg.hidden = false; c.dlgBatal.focus();
+};
+c.dlgBatal.onclick = () => c.dlg.hidden = true;
+c.dlg.onclick = ev => { if (ev.target === c.dlg) c.dlg.hidden = true; };
+c.dlgYa.onclick = () => {
+  c.dlg.hidden = true; bag = []; mulai = null; vid = ''; c.link.value = ''; galatC('');
+  if (player && player.stopVideo) player.stopVideo();
+  c.panelClip.hidden = true; c.status.hidden = true; c.status.classList.remove('gagal');
+  hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = []; hasilAman = true; c.hasilClip.innerHTML = '';
+  c.tanda.classList.remove('errtanda'); c.tanda.textContent = 'Putar videonya, lalu tekan Mulai di sini dan Selesai di sini.';
+  gambarDaftar(); getar(GETAR.mulai); c.link.focus(); pesan('Clipper sudah bersih. Tempel link baru.');
+};
 
 /* ---------- server (Worker) ---------- */
 async function api(path, body) {
@@ -361,9 +378,26 @@ setInterval(() => { if (player && player.getCurrentTime && !c.panelClip.hidden) 
 const kini = () => (player && player.getCurrentTime ? +player.getCurrentTime().toFixed(2) : 0);
 const geserYT = d => { if (!player || !player.seekTo) return; player.pauseVideo(); player.seekTo(Math.max(0, kini() + d), true); getar(8); };
 tahan(c.btnMundurYT, () => geserYT(-0.1)); tahan(c.btnMajuYT, () => geserYT(0.1));
-c.btnMulai.onclick = () => { mulai = kini(); getar(15, c.btnMulai); c.tanda.textContent = 'Mulai di ' + fmt1(mulai) + '. Sekarang tekan Selesai di sini.'; };
+/* getar: Mulai 1x, Selesai 2x, salah getar panjang (ditambah kedip tombol) */
+const GETAR = { mulai: 70, selesai: [60, 90, 60], salah: 350 };
+const bagDi = t => bag.findIndex(b => t >= b.s - 0.05 && t < b.e - 0.05);
+c.btnMulai.onclick = () => {
+  const t = kini(), i = bagDi(t); c.tanda.classList.remove('errtanda');
+  if (i >= 0) { getar(GETAR.salah, c.btnMulai); return pesanTanda('Detik ' + fmt1(t) + ' sudah dipakai di bagian ' + (i + 1) + '. Geser ke detik yang belum oranye.'); }
+  mulai = t; getar(GETAR.mulai, c.btnMulai); c.tanda.textContent = 'Mulai di ' + fmt1(mulai) + '. Sekarang tekan Selesai di sini.'; gambarGaris();
+};
+/* garis waktu: bagian yang sudah dipakai diwarnai oranye + nomor */
+function gambarGaris() {
+  const d = player && player.getDuration ? player.getDuration() : 0; c.garisTot.textContent = fmt1(d || 0).replace(/\.\d$/, '');
+  if (!d) { c.garis.innerHTML = ''; return; }
+  const pct = x => Math.max(0, Math.min(100, x / d * 100)).toFixed(2) + '%';
+  c.garis.innerHTML = bag.map((b, i) => '<i class="seg" data-l="' + pct(b.s) + '" data-w="' + pct(b.e - b.s) + '">' + (i + 1) + '</i>').join('') +
+    (mulai != null ? '<i class="seg baru" data-l="' + pct(mulai) + '" data-w="0.8%"></i>' : '') + '<i class="kepala" id="kepala"></i>';
+  c.garis.querySelectorAll('[data-l]').forEach(x => { x.style.left = x.dataset.l; x.style.width = x.dataset.w; });   // lewat CSSOM (aman untuk CSP)
+}
+setInterval(() => { const k = $('kepala'), d = player && player.getDuration ? player.getDuration() : 0; if (k && d) k.style.left = Math.min(100, kini() / d * 100) + '%'; }, 250);
 /* pesan tandai tampil di dekat tombol (bukan di atas layar) supaya kelihatan */
-const pesanTanda = t => { c.tanda.textContent = t; c.tanda.classList.add('errtanda'); getar(40); return false; };
+const pesanTanda = t => { c.tanda.textContent = t; c.tanda.classList.add('errtanda'); getar(350, c.tanda); return false; };
 c.btnSelesai.onclick = () => {
   let s = kini(); c.tanda.classList.remove('errtanda');
   const dur = player && player.getDuration ? player.getDuration() : 0;
@@ -372,10 +406,13 @@ c.btnSelesai.onclick = () => {
   if (mulai == null) return pesanTanda('Tekan Mulai di sini dulu.');
   if (s - mulai < 0.5) return pesanTanda('Bagian terlalu pendek. Putar video sampai akhir bagian, lalu tekan Selesai di sini.');
   if (s - mulai > 180) return pesanTanda('Satu bagian maksimal 3 menit. Pecah jadi beberapa bagian.');
-  getar(15, c.btnSelesai); galatC(''); bag.push({ s: mulai, e: s, efek: 'none', suara: 'dum' }); mulai = null;
+  const tabrak = bag.findIndex(b => mulai < b.e - 0.05 && s > b.s + 0.05);
+  if (tabrak >= 0) return pesanTanda('Bagian ini menabrak bagian ' + (tabrak + 1) + ' yang sudah dipakai. Pilih detik selesai sebelum bagian oranye.');
+  getar(GETAR.selesai, c.btnSelesai); galatC(''); bag.push({ s: mulai, e: s, efek: 'none', suara: 'dum' }); bag.sort((a, b) => a.s - b.s); mulai = null;
   c.tanda.textContent = 'Bagian tersimpan. Tandai bagian lain kalau perlu.'; gambarDaftar();
 };
 function gambarDaftar() {
+  gambarGaris();
   c.jml.textContent = bag.length; c.btnProses.disabled = !bag.length;
   c.btnProses.querySelector('span').textContent = bag.length ? 'Ambil ' + bag.length + ' bagian · pakai 1 jatah' : 'Ambil bagian';
   const opsi = (o, v) => Object.entries(o).map(([k, t]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
@@ -484,19 +521,20 @@ async function satukan(segs, nama) {
   await jalan(['-f', 'concat', '-safe', '0', '-i', 'daftar.txt', '-c', 'copy', nama]);
   return ff.readFile(nama);
 }
-let hasilBlob = [];
+let hasilBlob = [], hasilAman = true;
 function tampilHasil(berkas) {
-  hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = [];
+  hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = []; hasilAman = !berkas.length;
   c.hasilClip.innerHTML = (berkas.length > 1 ? '<button class="btn gold" type="button" data-kirim="semua"><svg><use href="#i-edit"/></svg><span>Kirim semua ke Edit Video</span></button>' : '') +
     berkas.map(([data, nama], i) => { const b = new Blob([data.buffer], { type: 'video/mp4' }), u = URL.createObjectURL(b); hasilUrl.push(u); hasilBlob.push([b, nama]);
     return '<div class="hasilv"><video src="' + u + '" controls playsinline></video><button class="btn gold small" type="button" data-kirim="' + i + '"><svg><use href="#i-edit"/></svg><span>Kirim ke Edit Video</span></button><a class="btn ghost small" href="' + u + '" download="' + esc(nama) + '"><svg><use href="#i-down"/></svg><span>Unduh ke galeri</span></a></div>'; }).join('') +
     (iOS ? '<p class="kecil">Di iPhone/iPad: kalau tidak tersimpan, putar videonya, tekan Bagikan, lalu Simpan Video.</p>' : '');
 }
 c.hasilClip.onclick = async e => {
+  if (e.target.closest('a[download]')) hasilAman = true;
   const b = e.target.closest('[data-kirim]'); if (!b) return;
   const daftar = b.dataset.kirim === 'semua' ? hasilBlob : [hasilBlob[+b.dataset.kirim]];
   sibuk(b, true, 'Mengirim...');
-  try { for (const [blob, nama] of daftar) await tambahKlip(blob, nama); bukaLayar('edit'); pesan(daftar.length + ' video masuk ke Edit Video.'); }
+  try { for (const [blob, nama] of daftar) await tambahKlip(blob, nama); hasilAman = true; bukaLayar('edit'); pesan(daftar.length + ' video masuk ke Edit Video.'); }
   catch (er) { galatC('Gagal mengirim video ke Edit Video.'); } finally { sibuk(b, false); }
 };
 c.btnProses.onclick = async () => {

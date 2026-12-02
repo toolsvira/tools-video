@@ -89,7 +89,10 @@
     <p class="err" id="errClip" role="alert" hidden></p>
     <div id="clipIsi" hidden>
       <label class="sr" for="link">Link YouTube</label>
-      <input class="isian" id="link" type="url" inputmode="url" placeholder="Tempel link YouTube / Shorts">
+      <div class="baris">
+        <input class="isian" id="link" type="url" inputmode="url" placeholder="Tempel link YouTube / Shorts">
+        <button class="icon-btn reset" id="btnReset" type="button" aria-label="Mulai baru"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
       <div class="dua jarak">
         <button class="btn gold small" id="btnTempel" type="button"><svg><use href="#i-down"/></svg><span>Tempel link</span></button>
         <button class="btn ghost small" id="btnTampil" type="button"><span>Tampilkan</span></button>
@@ -99,6 +102,8 @@
       <div id="panelClip" hidden>
         <div class="yt"><div id="yt"></div></div>
         <p class="jam" id="jam">0:00.0</p>
+        <div class="garis" id="garis" aria-hidden="true"></div>
+        <div class="garisinfo"><span>0:00</span><span>Oranye = sudah dipakai</span><span id="garisTot">0:00</span></div>
         <div class="tiga">
           <button class="btn ghost small" id="btnMundurYT" type="button" aria-label="Mundur 0,1 detik"><svg><use href="#i-prev"/></svg></button>
           <button class="btn ghost small" id="btnMajuYT" type="button" aria-label="Maju 0,1 detik"><svg><use href="#i-next"/></svg></button>
@@ -205,6 +210,7 @@
 <input type="file" id="berkas" accept="video/*" hidden>
 <input type="file" id="fLogo" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="fSuara" accept="audio/*" hidden>
+<div class="modal" id="dlg" hidden><div class="dlgbox" role="dialog" aria-modal="true" aria-labelledby="dlgJudul"><b id="dlgJudul">Mulai dengan link baru?</b><p id="dlgTeks"></p><div class="dua"><button class="btn ghost small" id="dlgBatal" type="button"><span>Batal</span></button><button class="btn small merah" id="dlgYa" type="button"><span>Ya, bersihkan</span></button></div></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="./javascript.js"></script>
 </body>

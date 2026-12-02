@@ -204,3 +204,15 @@ h1{flex:1;font-size:26px;font-weight:800;letter-spacing:-.3px}
 .jarak{margin:8px 0 2px}
 .errtanda{color:var(--bad)!important;font-weight:700}
 .status.gagal{border-color:var(--bad)}.status.gagal p{color:var(--bad);font-weight:700}
+.icon-btn.reset{flex:none;width:50px;height:50px;border:1px solid var(--gold);color:var(--gold);background:transparent;border-radius:14px}
+.icon-btn.reset svg{width:24px;height:24px}
+.garis{position:relative;height:34px;margin:4px 0 2px;border-radius:8px;background:#1E1E25;overflow:hidden}
+.garis .seg{position:absolute;top:0;bottom:0;display:grid;place-items:center;background:rgba(255,138,91,.55);border-left:2px solid var(--gold);border-right:2px solid var(--gold);color:var(--ink);font-size:11px;font-weight:800;font-style:normal}
+.garis .seg.baru{background:#fff;border:0}
+.garis .kepala{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1px;background:#fff}
+.garisinfo{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:8px}
+.modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px}
+.modal[hidden]{display:none}
+.dlgbox{width:100%;max-width:380px;padding:20px;border-radius:18px;background:#1E1E25;border:1px solid #3A3A45;display:flex;flex-direction:column;gap:12px}
+.dlgbox b{font-size:18px}.dlgbox p{font-size:14px;color:var(--muted);line-height:1.5}
+.btn.merah{background:var(--bad);color:var(--ink);border:0}
