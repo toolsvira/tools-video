@@ -727,7 +727,7 @@ async function bufSuara(id) {
   const ctx = new OfflineAudioContext(2, Math.ceil(44100 * r[4]), 44100), g = ctx.createGain(); g.gain.value = 0.8; g.connect(ctx.destination);
   r[5](suaraKit(ctx, g)); return bufCache[id] = await ctx.startRendering();
 }
-function putarBuf(b) { const c2 = audioCtx(), s = c2.createBufferSource(); s.buffer = b; s.connect(c2.destination); s.start(); }
+function putarBuf(b) { const c2 = audioCtx(), go = () => { const s = c2.createBufferSource(); s.buffer = b; s.connect(c2.destination); s.start(); }; c2.state === 'running' ? go() : c2.resume().then(go).catch(() => {}); }
 function keWav(b) {
   const n = b.length, ch = b.numberOfChannels, L = b.getChannelData(0), R = ch > 1 ? b.getChannelData(1) : L, dv = new DataView(new ArrayBuffer(44 + n * 4));
   const w = (o, s) => [...s].forEach((c2, i) => dv.setUint8(o + i, c2.charCodeAt(0)));
@@ -796,6 +796,7 @@ function gambarLapis() {
   gambarWm(ctxL, gWaktu, alatAktif === 'watermark' && !main);
 }
 function segarE() {
+  try { efekTr(); } catch (er) {}
   const tt = total(); e.eTot.textContent = fmt1(tt); e.eJam.textContent = fmt1(gWaktu);
   const p = tt ? gWaktu / tt * 1000 : 0; e.eRng.value = p; e.eRng.style.setProperty('--p', p / 10 + '%');
   e.ePlay.classList.toggle('main', main); e.ePlay.querySelector('use').setAttribute('href', main ? '#i-pause' : '#i-play');
@@ -811,7 +812,52 @@ function pasangVideo(i, lokal) {
 }
 let klipMain = 0, sudahBunyi = new Set();
 async function lompat(g) { gWaktu = Math.max(0, Math.min(g, total())); const { i, lokal } = klipDi(gWaktu); klipMain = i; await pasangVideo(i, lokal); segarE(); }
-function jeda() { main = false; e.ev.pause(); segarE(); }
+function jeda() { main = false; e.ev.pause(); e.ev2.pause(); segarE(); }
+/* ---------- pratinjau transisi: video ke-2 di atas video utama, digerakkan dengan CSS ---------- */
+e.ev2 = $('ev2');
+const gayaTr = (id, p) => {   // [gaya video keluar, gaya video masuk] — tiruan mendekati hasil akhir ffmpeg
+  const q = 1 - p, pc = x => (x * 100).toFixed(1) + '%', A = {}, B = { opacity: 1 };
+  const geser = (x, y) => { B.transform = 'translate(' + pc(x * q) + ',' + pc(y * q) + ')'; A.transform = 'translate(' + pc(-x * p) + ',' + pc(-y * p) + ')'; };
+  if (/^(fade|dissolve|distance)$/.test(id)) B.opacity = p;
+  else if (id === 'fadeblack') { A.filter = 'brightness(' + Math.max(0, 1 - 2 * p) + ')'; B.opacity = p > .5 ? 1 : 0; B.filter = 'brightness(' + Math.max(0, 2 * p - 1) + ')'; }
+  else if (id === 'fadewhite') { A.filter = 'brightness(' + (1 + 4 * Math.min(p, .5)) + ')'; B.opacity = p > .5 ? 1 : 0; B.filter = 'brightness(' + (1 + 4 * Math.max(0, 1 - p) ) + ')'; }
+  else if (id === 'fadegrays') { A.filter = 'grayscale(' + Math.min(1, 2 * p) + ')'; B.opacity = p; B.filter = 'grayscale(' + q + ')'; }
+  else if (/^(slide|smooth)left$/.test(id)) geser(1, 0); else if (/^(slide|smooth)right$/.test(id)) geser(-1, 0);
+  else if (/^(slide|smooth)up$/.test(id)) geser(0, 1); else if (/^(slide|smooth)down$/.test(id)) geser(0, -1);
+  else if (/^(wipeleft|hlslice|hlwind)$/.test(id)) B.clipPath = 'inset(0 0 0 ' + pc(q) + ')';
+  else if (/^(wiperight|hrslice|hrwind)$/.test(id)) B.clipPath = 'inset(0 ' + pc(q) + ' 0 0)';
+  else if (/^(wipeup|vuslice)$/.test(id)) B.clipPath = 'inset(' + pc(q) + ' 0 0 0)';
+  else if (/^(wipedown|vdslice)$/.test(id)) B.clipPath = 'inset(0 0 ' + pc(q) + ' 0)';
+  else if (/^(wipetl|diagtl)$/.test(id)) B.clipPath = 'polygon(0 0,' + pc(2 * p) + ' 0,0 ' + pc(2 * p) + ')';
+  else if (/^(wipebr|diagbr)$/.test(id)) B.clipPath = 'polygon(100% 100%,' + pc(1 - 2 * p) + ' 100%,100% ' + pc(1 - 2 * p) + ')';
+  else if (id === 'wipetr') B.clipPath = 'polygon(100% 0,' + pc(1 - 2 * p) + ' 0,100% ' + pc(2 * p) + ')';
+  else if (id === 'wipebl') B.clipPath = 'polygon(0 100%,' + pc(2 * p) + ' 100%,0 ' + pc(1 - 2 * p) + ')';
+  else if (/^circle(open|crop)$/.test(id)) B.clipPath = 'circle(' + pc(p * .75) + ' at 50% 50%)';
+  else if (id === 'circleclose') { A.clipPath = 'circle(' + pc(q * .75) + ' at 50% 50%)'; A.zIndex = 2; }
+  else if (id === 'rectcrop' || id === 'vertopen') B.clipPath = id === 'rectcrop' ? 'inset(' + pc(q / 2) + ')' : 'inset(0 ' + pc(q / 2) + ')';
+  else if (id === 'vertclose') { A.clipPath = 'inset(0 ' + pc(p / 2) + ')'; A.zIndex = 2; }
+  else if (id === 'horzopen') B.clipPath = 'inset(' + pc(q / 2) + ' 0)';
+  else if (id === 'horzclose') { A.clipPath = 'inset(' + pc(p / 2) + ' 0)'; A.zIndex = 2; }
+  else if (id === 'zoomin') { A.transform = 'scale(' + (1 + p) + ')'; A.opacity = q; B.opacity = p; }
+  else if (id === 'radial') B.maskImage = B.webkitMaskImage = 'conic-gradient(#000 ' + (p * 360).toFixed(0) + 'deg, transparent 0)';
+  else if (id === 'pixelize' || id === 'hblur') { const k = 1 - Math.abs(2 * p - 1); A.filter = 'blur(' + (k * 14).toFixed(1) + 'px)'; B.filter = A.filter; B.opacity = p > .5 ? 1 : 0; }
+  else if (id === 'squeezeh') { A.transform = 'scaleX(' + Math.max(.01, 1 - 2 * p) + ')'; B.transform = 'scaleX(' + Math.max(.01, 2 * p - 1) + ')'; B.opacity = p > .5 ? 1 : 0; }
+  else if (id === 'squeezev') { A.transform = 'scaleY(' + Math.max(.01, 1 - 2 * p) + ')'; B.transform = 'scaleY(' + Math.max(.01, 2 * p - 1) + ')'; B.opacity = p > .5 ? 1 : 0; }
+  else B.opacity = p;
+  return [A, B];
+};
+const KOSONG = { opacity: '', transform: '', filter: '', clipPath: '', maskImage: '', webkitMaskImage: '', zIndex: '' };
+function efekTr() {
+  const a = awal(); let j = -1;
+  for (let i = 0; i < S.klip.length - 1; i++) { const D = lamaTr(i); if (D && gWaktu >= a[i + 1] && gWaktu < a[i + 1] + D && klipMain === i) { j = i; break; } }
+  if (j < 0) { if (!e.ev2.hidden) { e.ev2.hidden = true; e.ev2.pause(); Object.assign(e.ev.style, KOSONG); Object.assign(e.ev2.style, KOSONG); } return; }
+  const k = S.klip[j + 1], D = lamaTr(j), p = Math.max(0, Math.min(1, (gWaktu - a[j + 1]) / D)), t = k.in + (gWaktu - a[j + 1]);
+  if (e.ev2.dataset.src !== k.sumber) { e.ev2.dataset.src = k.sumber; e.ev2.src = k.sumber; }
+  if (Math.abs(e.ev2.currentTime - t) > 0.25) try { e.ev2.currentTime = t; } catch (er) {}
+  if (main && e.ev2.paused) e.ev2.play().catch(() => {}); if (!main && !e.ev2.paused) e.ev2.pause();
+  e.ev2.hidden = false; const [A, B] = gayaTr(S.tr[j], p);
+  Object.assign(e.ev.style, KOSONG, A); Object.assign(e.ev2.style, KOSONG, B);
+}
 async function putarE() {
   if (!S.klip.length) return;
   if (main) return jeda();
@@ -878,11 +924,20 @@ function panelTransisi() {
   if (pilihSb < 0) pilihSb = 0;
   const kat = TR.find(x => x[0] === katTr) || TR[0];
   P('<h3>Sambungan klip ' + (pilihSb + 1) + ' → ' + (pilihSb + 2) + ': ' + esc(namaTr(S.tr[pilihSb])) + '</h3><div class="chips">' + TR.map(([n]) => '<button class="chip2' + (n === katTr ? ' on' : '') + '" data-c="' + n + '">' + n + '</button>').join('') + '</div>' +
-    '<div class="daftar2">' + kat[1].map(([id, n, d]) => '<div class="br' + (S.tr[pilihSb] === id ? ' on' : '') + '"><span class="tx"><b>' + n + '</b><small>' + d + '</small></span><button class="kecilbtn' + (S.tr[pilihSb] === id ? ' on' : '') + '" data-t="' + id + '">' + (S.tr[pilihSb] === id ? 'Dipakai' : 'Pakai') + '</button></div>').join('') + '</div>' +
-    '<button class="btn ghost small" id="trSemua"><span>Pakai ' + esc(namaTr(S.tr[pilihSb])) + ' di semua sambungan</span></button><p class="muted kecil">Bentuk transisi persisnya terlihat setelah video disimpan. Di pratinjau, klip langsung berganti.</p>');
+    '<div class="daftar2">' + kat[1].map(([id, n, d]) => '<div class="br' + (S.tr[pilihSb] === id ? ' on' : '') + '"><button class="bulat" data-coba="' + id + '" aria-label="Coba ' + n + '">' + IK('i-play') + '</button><span class="tx"><b>' + n + '</b><small>' + d + '</small></span><button class="kecilbtn' + (S.tr[pilihSb] === id ? ' on' : '') + '" data-t="' + id + '">' + (S.tr[pilihSb] === id ? 'Dipakai' : 'Pakai') + '</button></div>').join('') + '</div>' +
+    '<button class="btn ghost small" id="trSemua"><span>Pakai di semua sambungan</span></button><p class="muted kecil">Tekan ▶ untuk mencoba di video. Bentuk di pratinjau mendekati hasil akhir.</p>');
   e.panel.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { katTr = b.dataset.c; panelTransisi(); });
-  e.panel.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tr[pilihSb] = b.dataset.t; getar(10); gambarStrip(); panelTransisi(); segarE(); });
+  e.panel.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { clearTimeout(tCoba); S.tr[pilihSb] = b.dataset.t; getar(10); gambarStrip(); panelTransisi(); segarE(); });
   $('trSemua').onclick = () => { S.tr = S.tr.map(() => S.tr[pilihSb]); gambarStrip(); pesan('Dipakai di semua sambungan.'); };
+  e.panel.querySelectorAll('[data-coba]').forEach(b => b.onclick = () => cobaTr(b.dataset.coba));
+}
+/* coba transisi: putar 1 detik sebelum sambungan sampai 1,5 detik sesudahnya, lalu kembali ke pilihan semula */
+let tCoba = 0;
+async function cobaTr(id) {
+  const j = pilihSb, lama = S.tr[j]; clearTimeout(tCoba); if (main) jeda();
+  S.tr[j] = id; const a = awal(); getar(10); e.prev.scrollIntoView({ behavior: 'smooth', block: 'start' });   // video pratinjau harus kelihatan saat mencoba
+  await lompat(Math.max(0, a[j + 1] - 1)); await putarE();
+  tCoba = setTimeout(() => { jeda(); S.tr[j] = lama; segarE(); }, 2600);
 }
 function panelSubtitle() {
   P('<div class="dua"><button class="btn gold small" id="sAuto"><span>Buat otomatis</span></button><button class="btn ghost small" id="sTambah"><span>+ Ketik di detik ini</span></button></div>' +
@@ -903,7 +958,8 @@ function panelSuara() {
     (katSnd === 'Punyaku' ? '<button class="btn ghost small" id="sndTambah"><span>+ Tambah suara sendiri (MP3)</span></button>' : '') +
     (S.suara.length ? '<h3>Terpasang</h3><div class="chips">' + S.suara.map((s, i) => '<button class="chip2" data-x="' + i + '">' + fmt1(s.t) + ' · ' + esc(s.nama) + ' ✕</button>').join('') + '</div>' : ''));
   e.panel.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { katSnd = b.dataset.c; panelSuara(); });
-  e.panel.querySelectorAll('[data-d]').forEach(b => b.onclick = () => bufSuara(b.dataset.d).then(putarBuf).catch(() => galatE('Suara gagal diputar.')));
+  e.panel.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { audioCtx().resume().catch(() => {});   // nyalakan suara TEPAT saat disentuh (aturan HP)
+    bufSuara(b.dataset.d).then(putarBuf).catch(() => galatE('Suara gagal diputar. Pastikan HP tidak dalam mode senyap.')); });
   e.panel.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { if (!S.klip.length) return pesan('Tambah video dulu.'); S.suara.push({ u: nid++, t: +gWaktu.toFixed(2), id: b.dataset.p, nama: b.dataset.n }); getar(15); panelSuara(); pesan(b.dataset.n + ' dipasang di ' + fmt1(gWaktu)); });
   e.panel.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { S.suara.splice(+b.dataset.x, 1); panelSuara(); });
   const t = $('sndTambah'); if (t) t.onclick = () => e.fSuara.click();
