@@ -1,5 +1,5 @@
 /* Service worker ClipperKu: file tampilan disimpan untuk offline, tapi saat ada internet selalu ambil yang terbaru. */
-const VERSI = 'clipperku-v5';   // naikkan angkanya kalau mau membersihkan simpanan lama
+const VERSI = 'clipperku-v6';   // naikkan angkanya kalau mau membersihkan simpanan lama
 const FILE = ['./', './index.html', './stylesheet.css', './javascript.js', './manifest.webmanifest',
   './icons/icon-32.png', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png'];
 
