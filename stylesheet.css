@@ -202,3 +202,4 @@ h1{flex:1;font-size:26px;font-weight:800;letter-spacing:-.3px}
 .g-tiktok{color:#FFD400;-webkit-text-stroke:1px #000}.g-garis{color:#fff;-webkit-text-stroke:1px #000}.g-kotak{color:#fff;background:#000;padding:0 4px}
 .g-menyala{color:#FFD400}.g-komik{color:#FFF27A;font-family:Impact,sans-serif}.g-neon{color:#BFF4FF;text-shadow:0 0 6px #5CF}
 .jarak{margin:8px 0 2px}
+.errtanda{color:var(--bad)!important;font-weight:700}

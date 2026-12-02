@@ -362,11 +362,16 @@ const kini = () => (player && player.getCurrentTime ? +player.getCurrentTime().t
 const geserYT = d => { if (!player || !player.seekTo) return; player.pauseVideo(); player.seekTo(Math.max(0, kini() + d), true); getar(8); };
 tahan(c.btnMundurYT, () => geserYT(-0.1)); tahan(c.btnMajuYT, () => geserYT(0.1));
 c.btnMulai.onclick = () => { mulai = kini(); getar(15, c.btnMulai); c.tanda.textContent = 'Mulai di ' + fmt1(mulai) + '. Sekarang tekan Selesai di sini.'; };
+/* pesan tandai tampil di dekat tombol (bukan di atas layar) supaya kelihatan */
+const pesanTanda = t => { c.tanda.textContent = t; c.tanda.classList.add('errtanda'); getar(40); return false; };
 c.btnSelesai.onclick = () => {
-  const s = kini();
-  if (mulai == null) return galatC('Tekan Mulai di sini dulu.');
-  if (s - mulai < 0.5) return galatC('Bagian terlalu pendek. Selesai harus setelah Mulai.');
-  if (s - mulai > 60) return galatC('Satu bagian maksimal 60 detik.');
+  let s = kini(); c.tanda.classList.remove('errtanda');
+  const dur = player && player.getDuration ? player.getDuration() : 0;
+  // video Shorts otomatis mengulang dari awal saat habis: kalau posisi kembali ke awal atau sudah selesai, pakai akhir video
+  if (dur && (s <= mulai || (player.getPlayerState && player.getPlayerState() === 0) || dur - s < 0.4)) s = +dur.toFixed(2);
+  if (mulai == null) return pesanTanda('Tekan Mulai di sini dulu.');
+  if (s - mulai < 0.5) return pesanTanda('Bagian terlalu pendek. Putar video sampai akhir bagian, lalu tekan Selesai di sini.');
+  if (s - mulai > 180) return pesanTanda('Satu bagian maksimal 3 menit. Pecah jadi beberapa bagian.');
   getar(15, c.btnSelesai); galatC(''); bag.push({ s: mulai, e: s, efek: 'none', suara: 'dum' }); mulai = null;
   c.tanda.textContent = 'Bagian tersimpan. Tandai bagian lain kalau perlu.'; gambarDaftar();
 };
