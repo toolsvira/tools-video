@@ -357,9 +357,11 @@ c.btnTampil.onclick = async () => {
     c.panelClip.hidden = false;
     c.yt.parentNode.classList.toggle('tegak', /shorts\//.test(c.link.value));
     $('rasioInfo').textContent = '📐 Rasio: ' + (/shorts\//.test(c.link.value) ? '9:16 tegak' : '16:9 mendatar (dicek lagi saat diunduh)') + ' · hasil ikut sumber, gambar penuh';
-    if (player) player.loadVideoById(id);
-    else player = new YT.Player('yt', { videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } });
-  } catch (e) { galatC('Pemutar YouTube gagal dimuat. Cek internet lalu coba lagi.'); }
+    if (player && player.loadVideoById) player.loadVideoById(id);
+    else { if (player && player.destroy) try { player.destroy(); } catch (x) {}   // pemutar lama belum siap: buat ulang
+      if (!$('yt')) { const d = document.createElement('div'); d.id = 'yt'; c.yt.parentNode.appendChild(d); } c.yt = $('yt');
+      player = new YT.Player('yt', { videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } }); }
+  } catch (e) { galatC('Pemutar YouTube gagal dimuat. Cek internet lalu coba lagi. [' + String(e && e.message || e).slice(0, 60) + ']'); }
   finally { sibuk(c.btnTampil, false); }
 };
 /* tombol Tempel: baca link yang disalin lalu langsung tampilkan */
@@ -369,8 +371,8 @@ c.btnTempel.onclick = async () => {
   catch (er) { c.link.focus(); galatC('Izin membaca salinan ditolak. Tekan lama kolom link lalu pilih Tempel.'); }
 };
 c.link.addEventListener('paste', () => setTimeout(() => { if (idDari(c.link.value)) c.btnTampil.click(); }, 50));
-/* dibagikan dari aplikasi YouTube (Android, aplikasi terpasang) */
-(() => {
+/* dibagikan dari aplikasi YouTube (Android, aplikasi terpasang): dijalankan setelah semua kode siap */
+setTimeout(() => {
   const q = new URLSearchParams(location.search), teks = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
   if (!teks) return;
   history.replaceState(null, '', location.pathname);
@@ -378,7 +380,7 @@ c.link.addEventListener('paste', () => setTimeout(() => { if (idDari(c.link.valu
   if (!link) return;
   bukaLayar('clip'); c.link.value = link;
   if (pin) c.btnTampil.click(); else galatC('Masukkan PIN dulu, lalu tekan Tampilkan.');
-})();
+}, 0);
 setInterval(() => { if (player && player.getCurrentTime && !c.panelClip.hidden) c.jam.textContent = fmt1(player.getCurrentTime() || 0) + (mulai != null ? '  (mulai ' + fmt1(mulai) + ')' : ''); }, 200);
 const kini = () => (player && player.getCurrentTime ? +player.getCurrentTime().toFixed(2) : 0);
 const geserYT = d => { if (!player || !player.seekTo) return; player.pauseVideo(); player.seekTo(Math.max(0, kini() + d), true); getar(8); };
@@ -459,13 +461,40 @@ $('btnCari').onclick = async () => {
 /* rapikan ujung bagian saran AI ke jeda suara terdekat (maks ~3 dtk), supaya kalimat tidak terpotong */
 async function jeda2(dari, lama) { logFF = ''; await ff.exec(['-hide_banner', '-ss', '' + dari, '-t', '' + lama, '-i', 'g.mp4', '-vn', '-af', 'silencedetect=n=-30dB:d=0.25', '-f', 'null', '-']).catch(() => {});
   return { mulai: [...logFF.matchAll(/silence_start: (-?[\d.]+)/g)].map(m => dari + Math.max(0, +m[1])), akhir: [...logFF.matchAll(/silence_end: ([\d.]+)/g)].map(m => dari + +m[1]) }; }
+async function rapikanJeda(i) {   // cadangan: geser ke jeda suara (video tanpa omongan)
+  const b = bag[i], prev = bag[i - 1], next = bag[i + 1];
+  const e0 = Math.max(b.s + 1, b.e - 1), j = await jeda2(e0, 4), e1 = j.mulai.find(x => x >= b.e - 0.3);
+  if (e1 != null) b.e = +Math.min(e1 + 0.1, next ? next.s - 0.05 : 1e9).toFixed(2);
+  const s0 = Math.max(prev ? prev.e : 0, b.s - 2), k = await jeda2(s0, b.s + 0.3 - s0), s1 = k.akhir.filter(x => x <= b.s + 0.3).pop();
+  if (s1 != null) b.s = +Math.max(s0, s1 - 0.05).toFixed(2);
+}
+/* utama: suara di sekitar tiap bagian diubah jadi tulisan per kata (1 kali kirim), lalu potongan digeser ke awal & akhir kalimat */
 async function rapikanSemua() {
-  for (let i = 0; i < bag.length; i++) { const b = bag[i]; if (!b.ai) continue;
-    const prev = bag[i - 1], next = bag[i + 1];
-    const e0 = Math.max(b.s + 1, b.e - 1), j = await jeda2(e0, 4), e1 = j.mulai.find(x => x >= b.e - 0.3);
-    if (e1 != null) b.e = +Math.min(e1 + 0.1, next ? next.s - 0.05 : 1e9).toFixed(2);
-    const s0 = Math.max(prev ? prev.e : 0, b.s - 2), k = await jeda2(s0, b.s + 0.3 - s0), s1 = k.akhir.filter(x => x <= b.s + 0.3).pop();
-    if (s1 != null) b.s = +Math.max(s0, s1 - 0.05).toFixed(2);
+  const dur = player && player.getDuration ? player.getDuration() : 1e9, jendela = [];
+  bag.forEach((b, i) => { if (b.ai) { const a = Math.max(0, b.s - 3), z = Math.min(dur, b.e + 8); jendela.push({ i, a, z }); } });
+  let kal = null;
+  try {
+    if (!jendela.length) return;
+    status('Mendengarkan ucapan supaya kalimat tidak terpotong...', 0.5);
+    const inp = jendela.flatMap(w => ['-ss', '' + w.a, '-t', (w.z - w.a).toFixed(2), '-i', 'g.mp4']);
+    await jalan([...inp, '-filter_complex', jendela.map((w, k) => '[' + k + ':a]').join('') + 'concat=n=' + jendela.length + ':v=0:a=1[a]', '-map', '[a]', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '32k', 'ucap.m4a']);
+    const data = await ff.readFile('ucap.m4a'), fd = new FormData(); fd.append('file', new Blob([data.buffer], { type: 'audio/mp4' }), 'a.m4a');
+    const r = await fetch(WORKER + '/transkrip', { method: 'POST', headers: { 'X-PIN': pin }, body: fd }), d = await r.json().catch(() => ({ ok: false }));
+    if (d.ok) kal = d.data;
+  } catch (er) { kal = null; }
+  let off = 0;
+  for (const w of jendela) {
+    const b = bag[w.i], prev = bag[w.i - 1], next = bag[w.i + 1], L = w.z - w.a, ke = t => w.a + t - off;
+    const seg = (kal || []).filter(x => x.a >= off - 0.5 && x.a < off + L);
+    const akhir = [], mulai = [];
+    seg.forEach(x => { akhir.push(ke(x.b)); mulai.push(ke(x.a));
+      (x.kata || []).forEach((k, n, arr) => { if (/[.?!…]["')]*$/.test(String(k.w).trim())) { akhir.push(ke(k.b)); if (arr[n + 1]) mulai.push(ke(arr[n + 1].a)); } }); });
+    off += L;
+    if (!seg.length) { await rapikanJeda(w.i); continue; }   // tidak ada omongan: pakai jeda suara
+    const e1 = akhir.filter(t => t >= b.e - 1 && t <= b.e + 8).sort((x, y) => x - y)[0];
+    if (e1 != null) b.e = +Math.min(e1 + 0.25, next ? next.s - 0.05 : 1e9, dur).toFixed(2);
+    const s1 = mulai.filter(t => t <= b.s + 1 && t >= b.s - 3).sort((x, y) => y - x)[0];
+    if (s1 != null) b.s = +Math.max(prev ? prev.e + 0.05 : 0, s1 - 0.15).toFixed(2);
   }
 }
 /* lama bagian di video hasil (ikut efek), dan kartu info yang jatuh di dalamnya */
@@ -600,7 +629,7 @@ c.btnProses.onclick = async () => {
     logFF = ''; await ff.exec(['-hide_banner', '-i', 'g.mp4']).catch(() => {});
     const uk = logFF.match(/Video:.*?\b(\d{3,5})x(\d{3,5})\b/); [W, H] = uk ? ukuranDari(+uk[1], +uk[2]) : [720, 1280];   // hasil ikut rasio video asli
     $('rasioInfo').textContent = '📐 Rasio: ' + (W > H ? '16:9 mendatar' : W < H ? '9:16 tegak' : '1:1 kotak') + ' · hasil ikut sumber, gambar penuh';
-    if (bag.some(b => b.ai)) { status('Merapikan ujung bagian ke jeda suara...', 0.5); await rapikanSemua(); gambarDaftar(); }
+    if (bag.some(b => b.ai)) { await rapikanSemua(); gambarDaftar(); }
     const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
     const urutan = gabung ? bag.map((b, i) => [b, i]).sort((x, y) => ((x[0].u ?? 99) - (y[0].u ?? 99)) || x[1] - y[1]).map(x => x[0]) : bag;   // gabung: ikut urutan saran AI (paling kuat di akhir)
     const kartuGab = []; let t = 0;
