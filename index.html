@@ -66,16 +66,17 @@
       <h2>Soal video kamu</h2>
       <p>Menu Frame: video tidak diunggah ke mana pun.<br>Menu Clipper: link YouTube dikirim ke layanan unduh, lalu dipotong di perangkatmu.</p>
       <button class="btn ghost small" id="btnGantiPin" type="button"><span>Ganti PIN</span></button>
-      <p class="muted">Versi 3.5</p>
+      <p class="muted">Versi 3.6</p>
     </div>
   </header>
 
   <section id="vHome" class="home">
     <p class="muted besar">Mau ngapain hari ini?</p>
-    <button class="ubin" type="button" data-ke="clip"><span class="ib"><svg><use href="#i-cut"/></svg></span><span><b>Clipper</b><small>Ambil bagian lucu dari link YouTube</small></span></button>
+    <button class="ubin" type="button" data-ke="clip"><span class="ib"><svg><use href="#i-cut"/></svg></span><span><b>Clipper Manual</b><small>Tandai sendiri Mulai & Selesai dari link YouTube</small></span></button>
+    <button class="ubin ubin-ai" type="button" data-ke="auto"><span class="ib"><svg><use href="#i-ai"/></svg></span><span><b>Clipper Otomatis</b><small>AI mencari bagian lucu, edukasi, motivasi, dll.</small></span></button>
     <button class="ubin utama" type="button" data-ke="edit"><span class="ib"><svg><use href="#i-edit"/></svg></span><span><b>Edit Video</b><small>Gabung, potong, transisi, subtitle, suara, watermark. Semua di satu tempat.</small></span></button>
     <button class="ubin" type="button" data-ke="frame"><span class="ib"><svg><use href="#i-film"/></svg></span><span><b>Ambil Frame</b><small>Simpan satu gambar dari video</small></span></button>
-    <p class="alur"><b>Alur biasanya:</b><br>Clipper → Kirim ke Edit Video → edit → Simpan</p>
+    <p class="alur"><b>Alur biasanya:</b><br>Clipper Manual / Otomatis → Kirim ke Edit Video → edit → Simpan</p>
   </section>
 
   <!-- ===== CLIPPER ===== -->
@@ -105,16 +106,18 @@
         <div class="yt"><div id="yt"></div></div>
         <p class="jam" id="jam">0:00.0</p>
         <div class="garis" id="garis" aria-hidden="true"></div>
-        <div class="garisinfo"><span>0:00</span><span>Oranye = pilihanmu · Ungu = saran AI</span><span id="garisTot">0:00</span></div>
-        <div class="kartu aibox">
+        <div class="garisinfo"><span>0:00</span><span id="garisKet">Oranye = sudah dipakai</span><span id="garisTot">0:00</span></div>
+        <p class="kecil rasio" id="rasioInfo"></p>
+        <div class="kartu aibox" id="aiBox" hidden>
           <p class="lbl"><svg class="ik"><use href="#i-ai"/></svg> Cari otomatis: bagian yang</p>
           <div class="chips" id="aiKat"><button class="chip2 on" type="button" data-k="lucu">😂 Lucu</button><button class="chip2" type="button" data-k="edukasi">📚 Edukasi</button><button class="chip2" type="button" data-k="dramatis">😮 Dramatis</button><button class="chip2" type="button" data-k="bijak">💬 Kata bijak</button><button class="chip2" type="button" data-k="motivasi">🔥 Motivasi</button><button class="chip2" type="button" data-k="fakta">💡 Fakta unik</button><button class="chip2" type="button" data-k="sendiri">✍ Tulis sendiri</button></div>
           <input class="isian s" id="aiTeks" maxlength="60" placeholder="Mis. bagian saat kucingnya jatuh" hidden>
           <p class="lbl">Panjang tiap bagian</p>
-          <div class="chips" id="aiPjg"><button class="chip2" type="button" data-p="15">15 dtk</button><button class="chip2 on" type="button" data-p="30">30 dtk</button><button class="chip2" type="button" data-p="60">60 dtk</button></div>
+          <div class="chips" id="aiPjg"><button class="chip2 on" type="button" data-p="0">✨ Otomatis</button><button class="chip2" type="button" data-p="15">15 dtk</button><button class="chip2" type="button" data-p="30">30 dtk</button><button class="chip2" type="button" data-p="60">60 dtk</button></div>
           <button class="btn gold" id="btnCari" type="button"><svg><use href="#i-ai"/></svg><span>Cari otomatis</span></button>
           <p class="kecil" id="aiInfo">AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.</p>
         </div>
+        <div id="manualBox">
         <div class="tiga">
           <button class="btn ghost small" id="btnMundurYT" type="button" aria-label="Mundur 0,1 detik"><svg><use href="#i-prev"/></svg></button>
           <button class="btn ghost small" id="btnMajuYT" type="button" aria-label="Maju 0,1 detik"><svg><use href="#i-next"/></svg></button>
@@ -124,6 +127,7 @@
           <button class="btn ghost small" id="btnSelesai" type="button"><span>Selesai di sini</span></button>
         </div>
         <p class="muted catatan" id="tanda">Putar videonya, lalu tekan Mulai di sini dan Selesai di sini.</p>
+        </div>
 
         <p class="lbl">Bagian yang dipilih (<b id="jml">0</b>)</p>
         <ul class="daftar" id="daftar"></ul>

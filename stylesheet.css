@@ -228,3 +228,8 @@ h1{flex:1;font-size:26px;font-weight:800;letter-spacing:-.3px}
 .alat button{min-width:0;font-size:10px;letter-spacing:-.2px}
 .alat button{font-size:9.5px}
 .kartu-r{grid-template-columns:64px 1fr 38px}
+/* v3.6: Clipper dipisah + rasio ikut sumber */
+.ubin-ai .ib{background:#7c6cff;color:#fff}
+.rasio{margin:6px 0 0;color:#b9b0ff}.rasio:empty{display:none}
+.layar video{object-fit:contain}
+.layar.lebar{height:auto;width:100%}

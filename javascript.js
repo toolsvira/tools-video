@@ -268,7 +268,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
    CLIPPERKU: tempel link YouTube, tandai bagian, kasih efek, jadi MP4 9:16.
    ===================================================================== */
 const FF = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/', FU = 'https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js', FC = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/';
-const W = 720, H = 1280, POTONG = 8 * 1024 * 1024, MAKS = 250 * 1024 * 1024;
+let W = 720, H = 1280, EW = 720, EH = 1280;   // W/H: ukuran hasil Clipper (ikut sumber), EW/EH: ukuran proyek Edit Video (ikut video pertama)
+const POTONG = 8 * 1024 * 1024, MAKS = 250 * 1024 * 1024;
 const EFEK = { none: 'Tanpa efek', freeze: 'Freeze + Zoom', ulang: 'Ulang 3x', lambat: 'Lambat', putus: 'Potong mendadak' };
 const SUARA = { dum: 'Dum dum dum', jangkrik: 'Jangkrik', bruh: 'Bruh', diam: 'Tanpa suara' };
 const c = {}; ['btnReset','garis','garisTot','dlg','dlgTeks','dlgBatal','dlgYa','btnTempel','btnMundurYT','btnMajuYT','pinBox','pin','btnPin','clipIsi','link','btnTampil','kuota','panelClip','yt','jam','btnMulai','btnSelesai','tanda','jml','daftar','modePisah','modeGabung','btnProses','status','statusTeks','pita','errClip','hasilClip','btnGantiPin'].forEach(i => c[i] = $(i));
@@ -286,9 +287,12 @@ const fmt1 = t => { const m = Math.floor(t / 60); return m + ':' + (t - m * 60).
 const esc = s => String(s).replace(/[&<>"']/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[k]));
 
 /* ---------- pindah layar: beranda / clipper / edit / frame ---------- */
-const V = { home: $('vHome'), clip: $('vClip'), edit: $('vEdit'), frame: $('vFrame') }, JUDUL = { clip: 'Clipper', edit: 'Edit Video', frame: 'Ambil Frame' };
+const V = { home: $('vHome'), clip: $('vClip'), edit: $('vEdit'), frame: $('vFrame') }, JUDUL = { clip: 'Clipper Manual', auto: 'Clipper Otomatis', edit: 'Edit Video', frame: 'Ambil Frame' };
+let clipAI = false;
 function bukaLayar(k) {
-  Object.entries(V).forEach(([n, e]) => e.hidden = n !== k);
+  const v = k === 'auto' ? 'clip' : k;   // Clipper Manual & Otomatis memakai layar yang sama, beda alat yang tampil
+  Object.entries(V).forEach(([n, e]) => e.hidden = n !== v);
+  if (v === 'clip') { clipAI = k === 'auto'; $('aiBox').hidden = !clipAI; $('manualBox').hidden = clipAI; $('garisKet').textContent = clipAI ? 'Ungu = saran AI · Oranye = pilihanmu' : 'Oranye = sudah dipakai'; }
   $('btnKembali').hidden = k === 'home'; $('logo').style.display = k === 'home' ? '' : 'none';
   $('judul').innerHTML = k === 'home' ? 'Clipper<span class="aksen">Ku</span>' : JUDUL[k];
   if (k !== 'clip' && player && player.pauseVideo) player.pauseVideo();
@@ -352,6 +356,7 @@ c.btnTampil.onclick = async () => {
     await muatYT(); vid = id; bag = []; kartuAI = []; aiTulis(''); mulai = null; gambarDaftar();
     c.panelClip.hidden = false;
     c.yt.parentNode.classList.toggle('tegak', /shorts\//.test(c.link.value));
+    $('rasioInfo').textContent = '📐 Rasio: ' + (/shorts\//.test(c.link.value) ? '9:16 tegak' : '16:9 mendatar (dicek lagi saat diunduh)') + ' · hasil ikut sumber, gambar penuh';
     if (player) player.loadVideoById(id);
     else player = new YT.Player('yt', { videoId: id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } });
   } catch (e) { galatC('Pemutar YouTube gagal dimuat. Cek internet lalu coba lagi.'); }
@@ -427,7 +432,7 @@ function pilihMode(g) { gabung = g; c.modeGabung.classList.toggle('on', g); c.mo
 c.modeGabung.onclick = () => pilihMode(true); c.modePisah.onclick = () => pilihMode(false);
 
 /* ---------- Cari otomatis (AI menonton video) + transisi opsional ---------- */
-let aiKat = 'lucu', aiPjg = 30, pudar = false, kartuAI = [];
+let aiKat = 'lucu', aiPjg = 0, pudar = false, kartuAI = [];
 const pilihChip = (box, b) => box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
 const aiTulis = (t, k = '') => { const p = $('aiInfo'); p.textContent = t || 'AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.'; p.className = 'kecil' + (k ? ' ' + k : ''); };
 $('aiKat').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; aiKat = b.dataset.k; pilihChip($('aiKat'), b); $('aiTeks').hidden = aiKat !== 'sendiri'; if (aiKat === 'sendiri') $('aiTeks').focus(); };
@@ -451,6 +456,18 @@ $('btnCari').onclick = async () => {
   } catch (er) { aiTulis(er.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : er.message, 'gagal'); getar(GETAR.salah); }
   finally { clearInterval(jalanT); sibuk(b, false); }
 };
+/* rapikan ujung bagian saran AI ke jeda suara terdekat (maks ~3 dtk), supaya kalimat tidak terpotong */
+async function jeda2(dari, lama) { logFF = ''; await ff.exec(['-hide_banner', '-ss', '' + dari, '-t', '' + lama, '-i', 'g.mp4', '-vn', '-af', 'silencedetect=n=-30dB:d=0.25', '-f', 'null', '-']).catch(() => {});
+  return { mulai: [...logFF.matchAll(/silence_start: (-?[\d.]+)/g)].map(m => dari + Math.max(0, +m[1])), akhir: [...logFF.matchAll(/silence_end: ([\d.]+)/g)].map(m => dari + +m[1]) }; }
+async function rapikanSemua() {
+  for (let i = 0; i < bag.length; i++) { const b = bag[i]; if (!b.ai) continue;
+    const prev = bag[i - 1], next = bag[i + 1];
+    const e0 = Math.max(b.s + 1, b.e - 1), j = await jeda2(e0, 4), e1 = j.mulai.find(x => x >= b.e - 0.3);
+    if (e1 != null) b.e = +Math.min(e1 + 0.1, next ? next.s - 0.05 : 1e9).toFixed(2);
+    const s0 = Math.max(prev ? prev.e : 0, b.s - 2), k = await jeda2(s0, b.s + 0.3 - s0), s1 = k.akhir.filter(x => x <= b.s + 0.3).pop();
+    if (s1 != null) b.s = +Math.max(s0, s1 - 0.05).toFixed(2);
+  }
+}
 /* lama bagian di video hasil (ikut efek), dan kartu info yang jatuh di dalamnya */
 const lamaBag = b => { const d = b.e - b.s; return d * (b.efek === 'ulang' ? 3 : b.efek === 'lambat' ? 2 : 1) + (b.efek === 'freeze' ? 2.5 : b.efek === 'putus' ? 2 : 0); };
 const kartuBag = (b, mulaiDi) => kartuAI.filter(k => k.t >= b.s && k.t < b.e).map(k => { const x = b.efek === 'lambat' ? 2 : 1; return { t: mulaiDi + (k.t - b.s) * x, d: k.d * x, jenis: k.jenis, isi: k.isi }; });
@@ -517,12 +534,14 @@ async function tungguOlah(kode) {
 }
 const KELUAR = ['-r', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k', '-video_track_timescale', '15360'];
 const potongVF = z => { const w = Math.round(W * z / 2) * 2, h = Math.round(H * z / 2) * 2; return 'scale=' + w + ':' + h + ':force_original_aspect_ratio=increase,crop=' + W + ':' + H + ',setsar=1'; };
+const pasVF = () => 'scale=' + EW + ':' + EH + ':force_original_aspect_ratio=decrease,pad=' + EW + ':' + EH + ':(ow-iw)/2:(oh-ih)/2,setsar=1';   // Edit: video beda rasio diberi pinggir hitam, tidak terpotong
+const ukuranDari = (w, h) => w > h * 1.1 ? [1280, 720] : h > w * 1.1 ? [720, 1280] : [720, 720];
 let urut = 0;
 async function jalan(args) { const kode = await ff.exec(args); if (kode !== 0) throw new Error('Proses video gagal. Coba bagian yang lebih pendek.'); }
 async function klip(hd, s, d, z = 1, lambat = false, fd = false) {
   const out = 'k' + (urut++) + '.mp4', inp = hd ? ['-ss', '' + s, '-t', '' + d, '-i', 'v.mp4', '-ss', '' + s, '-t', '' + d, '-i', 'a.m4a', '-map', '0:v', '-map', '1:a']
     : ['-ss', '' + s, '-t', '' + d, '-i', 'g.mp4', '-map', '0:v', '-map', '0:a'];
-  const L = d * (lambat ? 2 : 1), F = 0.25, af = [lambat ? 'atempo=0.5' : '', fd ? 'afade=t=in:d=' + F + ',afade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''].filter(Boolean).join(',');
+  const L = d * (lambat ? 2 : 1), F = 0.25, af = [lambat ? 'atempo=0.5' : '', fd ? 'afade=t=in:d=' + F + ',afade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : 'afade=t=out:st=' + Math.max(0, L - 0.12).toFixed(2) + ':d=0.12'].filter(Boolean).join(',');   // ujung suara dipudarkan sangat cepat supaya tidak putus kasar
   await jalan([...inp, '-vf', potongVF(z) + (lambat ? ',setpts=2*PTS' : '') + (fd ? ',fade=t=in:d=' + F + ',fade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''), ...(af ? ['-af', af] : []), ...KELUAR, out]);
   return out;
 }
@@ -572,12 +591,16 @@ c.btnProses.onclick = async () => {
   galatC(''); sibukProses = true; sibuk(c.btnProses, true, 'Sedang memproses...'); c.btnTampil.disabled = true;
   c.status.classList.remove('gagal'); status('Memulai...', 0.01); c.status.scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
-    await siapkanFF();   // siapkan alat dulu: kalau gagal, jatah tidak terpakai
+    await siapFF();   // siapkan alat dulu: kalau gagal, jatah tidak terpakai
     let info = simpananInfo[vid];
     if (!info || Date.now() - info.t > 3600e3) { status('Meminta link video ke server...', 0.03); info = { t: Date.now(), d: await api('/info', { id: vid }) }; simpananInfo[vid] = info; simpanInfo(); tulisKuota(info.d.sisa); }
     info = info.d;
     const hd = false;    // file dari server sudah berisi gambar + suara (720p)
     await unduh(await tungguOlah(info.kode), 'g.mp4', 'Mengunduh video...', 0.15, 0.5);
+    logFF = ''; await ff.exec(['-hide_banner', '-i', 'g.mp4']).catch(() => {});
+    const uk = logFF.match(/Video:.*?\b(\d{3,5})x(\d{3,5})\b/); [W, H] = uk ? ukuranDari(+uk[1], +uk[2]) : [720, 1280];   // hasil ikut rasio video asli
+    $('rasioInfo').textContent = '📐 Rasio: ' + (W > H ? '16:9 mendatar' : W < H ? '9:16 tegak' : '1:1 kotak') + ' · hasil ikut sumber, gambar penuh';
+    if (bag.some(b => b.ai)) { status('Merapikan ujung bagian ke jeda suara...', 0.5); await rapikanSemua(); gambarDaftar(); }
     const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
     const urutan = gabung ? bag.map((b, i) => [b, i]).sort((x, y) => ((x[0].u ?? 99) - (y[0].u ?? 99)) || x[1] - y[1]).map(x => x[0]) : bag;   // gabung: ikut urutan saran AI (paling kuat di akhir)
     const kartuGab = []; let t = 0;
@@ -637,20 +660,20 @@ function bungkus(ctx, teks, maks) { const k = teks.split(/\s+/), b = []; let l =
 function gambarSub(ctx, s, t) {
   const g = S.gaya, up = /tiktok|komik|menyala/.test(g), teks = up ? s.teks.toUpperCase() : s.teks, fs = g === 'komik' ? 70 : 60;
   ctx.save(); ctx.font = (g === 'kotak' ? '700 ' : '900 ') + fs + 'px ' + (g === 'komik' ? 'Impact,' : '') + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  const baris = bungkus(ctx, teks, 620), lh = fs * 1.2, y0 = S.posSub * 1280 - (baris.length - 1) * lh / 2;
+  const baris = bungkus(ctx, teks, EW - 100), lh = fs * 1.2, y0 = S.posSub * EH - (baris.length - 1) * lh / 2;
   let kataAktif = -1;
   if (g === 'menyala') { const kt = s.kata && s.kata.length ? s.kata : teks.split(/\s+/).map((w, i, a) => ({ w, a: s.a + (s.b - s.a) * i / a.length, b: s.a + (s.b - s.a) * (i + 1) / a.length })); kataAktif = kt.findIndex(k => t >= k.a && t < k.b); }
   let idx = 0;
   baris.forEach((bl, i) => {
     const y = y0 + i * lh;
-    if (g === 'kotak') { const w = ctx.measureText(bl).width + 36; ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(360 - w / 2, y - lh / 2, w, lh, 14) : ctx.rect(360 - w / 2, y - lh / 2, w, lh); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(bl, 360, y); return; }
-    if (g === 'neon') { ctx.shadowColor = '#5CF'; ctx.shadowBlur = 24; ctx.fillStyle = '#BFF4FF'; ctx.fillText(bl, 360, y); ctx.shadowBlur = 0; return; }
+    if (g === 'kotak') { const w = ctx.measureText(bl).width + 36; ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(EW / 2 - w / 2, y - lh / 2, w, lh, 14) : ctx.rect(EW / 2 - w / 2, y - lh / 2, w, lh); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(bl, EW / 2, y); return; }
+    if (g === 'neon') { ctx.shadowColor = '#5CF'; ctx.shadowBlur = 24; ctx.fillStyle = '#BFF4FF'; ctx.fillText(bl, EW / 2, y); ctx.shadowBlur = 0; return; }
     ctx.lineWidth = g === 'komik' ? 12 : 10; ctx.strokeStyle = '#000';
     if (g === 'menyala') {                     // tiap kata digambar sendiri supaya kata yang sedang diucapkan menyala
-      const kata = bl.split(' '), sp = ctx.measureText(' ').width, lebar = kata.reduce((a, w) => a + ctx.measureText(w).width, 0) + sp * (kata.length - 1); let x = 360 - lebar / 2;
+      const kata = bl.split(' '), sp = ctx.measureText(' ').width, lebar = kata.reduce((a, w) => a + ctx.measureText(w).width, 0) + sp * (kata.length - 1); let x = EW / 2 - lebar / 2;
       ctx.textAlign = 'left'; kata.forEach(w => { ctx.strokeText(w, x, y); ctx.fillStyle = idx === kataAktif ? '#FFD400' : '#fff'; ctx.fillText(w, x, y); x += ctx.measureText(w).width + sp; idx++; }); ctx.textAlign = 'center'; return;
     }
-    ctx.strokeText(bl, 360, y); ctx.fillStyle = g === 'tiktok' ? '#FFD400' : g === 'komik' ? '#FFF27A' : '#fff'; ctx.fillText(bl, 360, y);
+    ctx.strokeText(bl, EW / 2, y); ctx.fillStyle = g === 'tiktok' ? '#FFD400' : g === 'komik' ? '#FFF27A' : '#fff'; ctx.fillText(bl, EW / 2, y);
   });
   ctx.restore();
 }
@@ -659,7 +682,7 @@ const kunciAktif = t => S.wm.kunci.reduce((a, k) => k.t <= t + 1e-6 ? k : a, S.w
 function ukuranWm(ctx) { ctx.font = '800 38px ' + FONT; const tw = S.wm.teks ? ctx.measureText(S.wm.teks).width : 0, lw = S.wm.logoImg ? 64 * S.wm.logoImg.width / S.wm.logoImg.height : 0; return { w: lw + tw + (lw && tw ? 12 : 0), h: 64, lw, tw }; }
 function gambarWm(ctx, t, garis) {
   if (!S.wm.teks && !S.wm.logoImg) return null;
-  const k = kunciAktif(t), u = ukuranWm(ctx), x = Math.max(0, Math.min(720 - u.w, k.x * 720 - u.w / 2)), y = Math.max(0, Math.min(1280 - u.h, k.y * 1280 - u.h / 2));
+  const k = kunciAktif(t), u = ukuranWm(ctx), x = Math.max(0, Math.min(EW - u.w, k.x * EW - u.w / 2)), y = Math.max(0, Math.min(EH - u.h, k.y * EH - u.h / 2));
   ctx.save(); ctx.globalAlpha = S.wm.alfa;
   if (S.wm.logoImg) ctx.drawImage(S.wm.logoImg, x, y, u.lw, 64);
   if (S.wm.teks) { ctx.font = '800 38px ' + FONT; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 8; ctx.fillStyle = '#fff'; ctx.fillText(S.wm.teks, x + u.lw + (u.lw ? 12 : 0), y + 32); }
@@ -793,6 +816,7 @@ async function tambahKlip(blob, nama, kartu) {
   const url = URL.createObjectURL(blob), v = document.createElement('video'); v.preload = 'metadata'; v.src = url;
   const d = await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('lama')), 15000); v.onloadedmetadata = () => { clearTimeout(t); ok(v.duration); }; v.onerror = () => { clearTimeout(t); no(new Error('rusak')); }; });
   if (!isFinite(d) || d <= 0) throw new Error('kosong');
+  if (!S.klip.length && v.videoWidth) aturRasio(v.videoWidth, v.videoHeight);
   if (S.klip.length) S.tr.push('none');
   S.klip.push({ id: nid++, sumber: url, blob, nama: (nama || 'video').slice(0, 30), in: 0, out: d });
   const st = awal()[S.klip.length - 1];   // kartu info dari Cari otomatis ikut pindah ke garis waktu Edit
@@ -812,7 +836,7 @@ function gambarStrip() {
   e.strip.innerHTML = S.klip.map((k, i) => '<button type="button" class="kl' + (i === pilih && pilihSb < 0 ? ' on' : '') + '" data-k="' + i + '"><span>' + (i + 1) + '</span><small>' + esc(k.nama.slice(0, 9)) + '<br>' + fmt1(durK(k)) + '</small></button>' +
     (i < S.klip.length - 1 ? '<button type="button" class="sb' + (pilihSb === i ? ' on' : '') + '" data-s="' + i + '" aria-label="Sambungan ' + (i + 1) + ' ke ' + (i + 2) + ': ' + esc(namaTr(S.tr[i])) + '">' + (S.tr[i] === 'none' ? '⇄' : '✦') + '</button>' : '')).join('') +
     '<button type="button" class="tambah" id="btnTambah" aria-label="Tambah video">+</button>';
-  e.eInfo.textContent = S.klip.length ? S.klip.length + ' klip · ' + fmt1(total()) : 'Belum ada video';
+  e.eInfo.textContent = S.klip.length ? S.klip.length + ' klip · ' + fmt1(total()) + ' · ' + (e.eInfo.dataset.r || '9:16') : 'Belum ada video';
   e.btnSimpanEdit.disabled = !S.klip.length; e.eKosong.hidden = !!S.klip.length; e.layar.hidden = !S.klip.length;
 }
 e.strip.onclick = ev => {
@@ -825,8 +849,9 @@ e.strip.onclick = ev => {
 
 /* ---------- pemutar pratinjau ---------- */
 const ctxL = e.lapis.getContext('2d');
+function aturRasio(w, h) { [EW, EH] = ukuranDari(w, h); e.lapis.width = EW; e.lapis.height = EH; e.layar.style.aspectRatio = EW + ' / ' + EH; e.layar.classList.toggle('lebar', EW > EH); e.eInfo.dataset.r = EW > EH ? '16:9' : EW < EH ? '9:16' : '1:1'; }
 function gambarLapis() {
-  ctxL.clearRect(0, 0, 720, 1280);
+  ctxL.clearRect(0, 0, EW, EH);
   const s = S.subs.find(x => gWaktu >= x.a && gWaktu < x.b); if (s) gambarSub(ctxL, s, gWaktu);
   S.kartu.forEach(k => { if (gWaktu >= k.a && gWaktu < k.b) gambarKartu(ctxL, k, gWaktu); });
   gambarWm(ctxL, gWaktu, alatAktif === 'watermark' && !main);
@@ -1020,7 +1045,7 @@ function kotakBulat(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y);
 function hurufPas(ctx, teks, berat, ukuran, maks) { let u = ukuran; do { ctx.font = berat + ' ' + u + 'px ' + FONT; } while (ctx.measureText(teks).width > maks && (u -= 2) > 14); }
 function gambarKartu(ctx, k, t) {
   const p = Math.min(1, Math.max(0, (t - k.a) / 0.36)), e2 = 1 - Math.pow(1 - p, 3), keluar = Math.min(1, Math.max(0, (k.b - t) / 0.2)), isi = k.isi;
-  ctx.save(); ctx.globalAlpha = Math.min(e2, keluar); ctx.translate(360, 380 + (1 - e2) * 60); ctx.scale(0.8 + 0.2 * e2, 0.8 + 0.2 * e2);
+  ctx.save(); ctx.globalAlpha = Math.min(e2, keluar); ctx.translate(EW / 2, EH * 0.3 + (1 - e2) * 60); ctx.scale(0.8 + 0.2 * e2, 0.8 + 0.2 * e2);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (k.jenis === 'kata') {
     hurufPas(ctx, isi[0], '900', 96, 640); ctx.lineJoin = 'round'; ctx.lineWidth = 16; ctx.strokeStyle = '#111'; ctx.strokeText(isi[0], 0, 0); ctx.fillStyle = '#FFD23F'; ctx.fillText(isi[0], 0, 0);
@@ -1060,14 +1085,14 @@ e.fLogo.onchange = () => {
 };
 /* seret watermark di video */
 let seret = null;
-const posKanvas = ev => { const r = e.lapis.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * 720, y: (ev.clientY - r.top) / r.height * 1280 }; };
+const posKanvas = ev => { const r = e.lapis.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * EW, y: (ev.clientY - r.top) / r.height * EH }; };
 e.lapis.addEventListener('pointerdown', ev => {
   if (alatAktif !== 'watermark') return; const p = posKanvas(ev), kotak = gambarWm(ctxL, gWaktu, false); segarE();
   if (kotak && p.x > kotak.x - 30 && p.x < kotak.x + kotak.w + 30 && p.y > kotak.y - 30 && p.y < kotak.y + kotak.h + 30) { if (main) jeda(); seret = { dx: p.x - (kotak.x + kotak.w / 2), dy: p.y - (kotak.y + kotak.h / 2) }; e.lapis.setPointerCapture(ev.pointerId); }
 });
 e.lapis.addEventListener('pointermove', ev => {
   if (!seret) return; const p = posKanvas(ev), k = kunciAktif(gWaktu);
-  let x = (p.x - seret.dx) / 720, y = (p.y - seret.dy) / 1280;
+  let x = (p.x - seret.dx) / EW, y = (p.y - seret.dy) / EH;
   for (const m of [0.1, 0.5, 0.9]) { if (Math.abs(x - m) < 0.02) x = m; if (Math.abs(y - m) < 0.015) y = m; }   // magnet ke pinggir dan tengah
   if ((x === 0.5 || y === 0.9 || y === 0.1) && (k.x !== x || k.y !== y)) getar(6);
   k.x = Math.max(0, Math.min(1, x)); k.y = Math.max(0, Math.min(1, y)); segarE();
@@ -1091,7 +1116,7 @@ async function normalkan(sumber, suaraSaja, p0, p1) {
     const masuk = ['-ss', '' + k.in, '-t', d, '-i', s.nama]; let diam2 = [];
     if (!s.suara) { await ff.writeFile('diam' + i + '.wav', keWav(new AudioBuffer({ length: Math.ceil(44100 * (+d + 0.5)), sampleRate: 44100, numberOfChannels: 2 }))); diam2 = ['-i', 'diam' + i + '.wav']; }
     if (suaraSaja) await jalan([...masuk, ...diam2, '-map', s.suara ? '0:a:0' : '1:a:0', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '48k', '-t', d, out]);
-    else await jalan([...masuk, ...diam2, '-map', '0:v:0', '-map', s.suara ? '0:a:0' : '1:a:0', '-vf', potongVF(1) + ',fps=30', '-af', 'aresample=44100', '-t', d, ...KELUAR, out]);
+    else await jalan([...masuk, ...diam2, '-map', '0:v:0', '-map', s.suara ? '0:a:0' : '1:a:0', '-vf', pasVF() + ',fps=30', '-af', 'aresample=44100', '-t', d, ...KELUAR, out]);
     keluar.push(out);
   }
   return keluar;
@@ -1143,20 +1168,20 @@ async function simpanEdit() {
   try {
     await siapFF(); eStat('Menyiapkan...', 0.03);
     const src = await tulisSumber({}), nv = await normalkan(src, false, 0.05, 0.55), n = nv.length, r = rangkai(n, false), masuk = nv.flatMap(x => ['-i', x]);
-    let idx = n, vl = r.vl; const kan = document.createElement('canvas'); kan.width = 720; kan.height = 1280; const cx = kan.getContext('2d');
+    let idx = n, vl = r.vl; const kan = document.createElement('canvas'); kan.width = EW; kan.height = EH; const cx = kan.getContext('2d');
     eStat('Menyiapkan subtitle dan watermark...', 0.6);
     const lapisan = [];   // [mulai, selesai, gambar]
     for (const s of S.subs) {
       if (S.gaya === 'menyala') { const kt = s.kata && s.kata.length ? s.kata : s.teks.split(/\s+/).map((w, i, a) => ({ a: s.a + (s.b - s.a) * i / a.length, b: s.a + (s.b - s.a) * (i + 1) / a.length }));
-        for (const k of kt) { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, (k.a + k.b) / 2); lapisan.push([k.a, k.b, await kePng(kan)]); } }
-      else { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, s.a); lapisan.push([s.a, s.b, await kePng(kan)]); }
+        for (const k of kt) { cx.clearRect(0, 0, EW, EH); gambarSub(cx, s, (k.a + k.b) / 2); lapisan.push([k.a, k.b, await kePng(kan)]); } }
+      else { cx.clearRect(0, 0, EW, EH); gambarSub(cx, s, s.a); lapisan.push([s.a, s.b, await kePng(kan)]); }
     }
     for (const k of S.kartu) {   // kartu info: 4 gambar untuk gerakan muncul, lalu gambar penuh
       const titik = [0.09, 0.18, 0.27, 0.36];
-      for (let j = 0; j < titik.length; j++) { cx.clearRect(0, 0, 720, 1280); gambarKartu(cx, k, k.a + titik[j]); lapisan.push([k.a + (j ? titik[j - 1] : 0), Math.min(k.b, k.a + titik[j]), await kePng(kan)]); }
-      cx.clearRect(0, 0, 720, 1280); gambarKartu(cx, k, (k.a + k.b) / 2); lapisan.push([k.a + 0.36, k.b, await kePng(kan)]);
+      for (let j = 0; j < titik.length; j++) { cx.clearRect(0, 0, EW, EH); gambarKartu(cx, k, k.a + titik[j]); lapisan.push([k.a + (j ? titik[j - 1] : 0), Math.min(k.b, k.a + titik[j]), await kePng(kan)]); }
+      cx.clearRect(0, 0, EW, EH); gambarKartu(cx, k, (k.a + k.b) / 2); lapisan.push([k.a + 0.36, k.b, await kePng(kan)]);
     }
-    if (S.wm.teks || S.wm.logoImg) for (let i = 0; i < S.wm.kunci.length; i++) { const k = S.wm.kunci[i], b = S.wm.kunci[i + 1] ? S.wm.kunci[i + 1].t : total() + 1; cx.clearRect(0, 0, 720, 1280); gambarWm(cx, k.t, false); lapisan.push([k.t, b, await kePng(kan)]); }
+    if (S.wm.teks || S.wm.logoImg) for (let i = 0; i < S.wm.kunci.length; i++) { const k = S.wm.kunci[i], b = S.wm.kunci[i + 1] ? S.wm.kunci[i + 1].t : total() + 1; cx.clearRect(0, 0, EW, EH); gambarWm(cx, k.t, false); lapisan.push([k.t, b, await kePng(kan)]); }
     for (const L of lapisan) { const nama = 'L' + idx + '.png'; await ff.writeFile(nama, L[2]); masuk.push('-i', nama);
       r.f.push(vl + '[' + idx + ':v]overlay=0:0:enable=\'between(t,' + L[0].toFixed(3) + ',' + L[1].toFixed(3) + ')\'[o' + idx + ']'); vl = '[o' + idx + ']'; idx++; }
     let al = r.al;
