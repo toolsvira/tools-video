@@ -216,3 +216,15 @@ h1{flex:1;font-size:26px;font-weight:800;letter-spacing:-.3px}
 .dlgbox{width:100%;max-width:380px;padding:20px;border-radius:18px;background:#1E1E25;border:1px solid #3A3A45;display:flex;flex-direction:column;gap:12px}
 .dlgbox b{font-size:18px}.dlgbox p{font-size:14px;color:var(--muted);line-height:1.5}
 .btn.merah{background:var(--bad);color:var(--ink);border:0}
+/* v3.5: Cari otomatis + kartu info */
+.aibox{margin:12px 0;border-color:#3b3366;background:#17152a}
+.aibox .lbl{display:flex;align-items:center;gap:6px}.ik{width:18px;height:18px;color:#9a8dff}
+.aibox .chips{flex-wrap:wrap;margin-bottom:8px}.aibox .isian{margin-bottom:8px}
+#aiInfo.saran{color:#bfe8c9;background:#16261c;border:1px solid #2f6b45;border-radius:12px;padding:10px}
+#aiInfo.gagal{color:#ffb4b4}
+.garis .seg.ai{background:repeating-linear-gradient(45deg,#7c6cff 0 5px,#9a8dff 5px 10px)}
+.daftar .ket{display:block;color:#b9b0ff;font-size:12px;margin-top:2px}
+#trClip{margin-bottom:12px}
+.alat button{min-width:0;font-size:10px;letter-spacing:-.2px}
+.alat button{font-size:9.5px}
+.kartu-r{grid-template-columns:64px 1fr 38px}

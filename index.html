@@ -40,6 +40,8 @@
   <symbol id="i-sub" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM7 14h4M13 14h4" stroke="currentColor" stroke-width="2.2" fill="none"/></symbol>
   <symbol id="i-snd" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
   <symbol id="i-wm" viewBox="0 0 24 24"><path d="M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 10h10M7 14h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="currentColor"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
 </svg>
 
@@ -64,7 +66,7 @@
       <h2>Soal video kamu</h2>
       <p>Menu Frame: video tidak diunggah ke mana pun.<br>Menu Clipper: link YouTube dikirim ke layanan unduh, lalu dipotong di perangkatmu.</p>
       <button class="btn ghost small" id="btnGantiPin" type="button"><span>Ganti PIN</span></button>
-      <p class="muted">Versi 2.0</p>
+      <p class="muted">Versi 3.5</p>
     </div>
   </header>
 
@@ -103,7 +105,16 @@
         <div class="yt"><div id="yt"></div></div>
         <p class="jam" id="jam">0:00.0</p>
         <div class="garis" id="garis" aria-hidden="true"></div>
-        <div class="garisinfo"><span>0:00</span><span>Oranye = sudah dipakai</span><span id="garisTot">0:00</span></div>
+        <div class="garisinfo"><span>0:00</span><span>Oranye = pilihanmu · Ungu = saran AI</span><span id="garisTot">0:00</span></div>
+        <div class="kartu aibox">
+          <p class="lbl"><svg class="ik"><use href="#i-ai"/></svg> Cari otomatis: bagian yang</p>
+          <div class="chips" id="aiKat"><button class="chip2 on" type="button" data-k="lucu">😂 Lucu</button><button class="chip2" type="button" data-k="edukasi">📚 Edukasi</button><button class="chip2" type="button" data-k="dramatis">😮 Dramatis</button><button class="chip2" type="button" data-k="bijak">💬 Kata bijak</button><button class="chip2" type="button" data-k="motivasi">🔥 Motivasi</button><button class="chip2" type="button" data-k="fakta">💡 Fakta unik</button><button class="chip2" type="button" data-k="sendiri">✍ Tulis sendiri</button></div>
+          <input class="isian s" id="aiTeks" maxlength="60" placeholder="Mis. bagian saat kucingnya jatuh" hidden>
+          <p class="lbl">Panjang tiap bagian</p>
+          <div class="chips" id="aiPjg"><button class="chip2" type="button" data-p="15">15 dtk</button><button class="chip2 on" type="button" data-p="30">30 dtk</button><button class="chip2" type="button" data-p="60">60 dtk</button></div>
+          <button class="btn gold" id="btnCari" type="button"><svg><use href="#i-ai"/></svg><span>Cari otomatis</span></button>
+          <p class="kecil" id="aiInfo">AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.</p>
+        </div>
         <div class="tiga">
           <button class="btn ghost small" id="btnMundurYT" type="button" aria-label="Mundur 0,1 detik"><svg><use href="#i-prev"/></svg></button>
           <button class="btn ghost small" id="btnMajuYT" type="button" aria-label="Maju 0,1 detik"><svg><use href="#i-next"/></svg></button>
@@ -121,6 +132,8 @@
           <button class="btn ghost small" id="modePisah" type="button" aria-pressed="false"><span>Pisah per bagian</span></button>
           <button class="btn ghost small on" id="modeGabung" type="button" aria-pressed="true"><span>Gabung jadi 1</span></button>
         </div>
+        <p class="lbl">Transisi antar bagian (opsional)</p>
+        <div class="chips jarak" id="trClip"><button class="chip2 on" type="button" data-t="0">Tanpa</button><button class="chip2" type="button" data-t="1">Pudar halus</button></div>
         <button class="btn gold" id="btnProses" type="button" disabled><svg><use href="#i-cut"/></svg><span>Ambil bagian</span></button>
         <p class="kecil tengah">Hasil MP4 9:16 HD. Pertama kali, aplikasi mengunduh alat pemotong sekitar 30 MB.</p>
       </div>
@@ -148,6 +161,7 @@
       <button type="button" data-a="transisi"><svg><use href="#i-tr"/></svg>Transisi</button>
       <button type="button" data-a="subtitle"><svg><use href="#i-sub"/></svg>Subtitle</button>
       <button type="button" data-a="suara"><svg><use href="#i-snd"/></svg>Suara</button>
+      <button type="button" data-a="info"><svg><use href="#i-info"/></svg>Info</button>
       <button type="button" data-a="watermark"><svg><use href="#i-wm"/></svg>Watermark</button>
     </nav>
     <div class="kartu status" id="eStatus" role="status" aria-live="polite" hidden><p id="eStatusTeks"></p><div class="pita"><i id="ePita"></i></div></div>

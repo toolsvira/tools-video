@@ -307,7 +307,7 @@ c.btnReset.onclick = () => {
 c.dlgBatal.onclick = () => c.dlg.hidden = true;
 c.dlg.onclick = ev => { if (ev.target === c.dlg) c.dlg.hidden = true; };
 c.dlgYa.onclick = () => {
-  c.dlg.hidden = true; bag = []; mulai = null; vid = ''; c.link.value = ''; galatC('');
+  c.dlg.hidden = true; bag = []; kartuAI = []; aiTulis(''); mulai = null; vid = ''; c.link.value = ''; galatC('');
   if (player && player.stopVideo) player.stopVideo();
   c.panelClip.hidden = true; c.status.hidden = true; c.status.classList.remove('gagal');
   hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = []; hasilAman = true; c.hasilClip.innerHTML = '';
@@ -349,7 +349,7 @@ c.btnTampil.onclick = async () => {
   if (!id) return galatC('Link YouTube tidak dikenali. Contoh: youtube.com/shorts/xxxx');
   sibuk(c.btnTampil, true, 'Membuka...');
   try {
-    await muatYT(); vid = id; bag = []; mulai = null; gambarDaftar();
+    await muatYT(); vid = id; bag = []; kartuAI = []; aiTulis(''); mulai = null; gambarDaftar();
     c.panelClip.hidden = false;
     c.yt.parentNode.classList.toggle('tegak', /shorts\//.test(c.link.value));
     if (player) player.loadVideoById(id);
@@ -391,7 +391,7 @@ function gambarGaris() {
   const d = player && player.getDuration ? player.getDuration() : 0; c.garisTot.textContent = fmt1(d || 0).replace(/\.\d$/, '');
   if (!d) { c.garis.innerHTML = ''; return; }
   const pct = x => Math.max(0, Math.min(100, x / d * 100)).toFixed(2) + '%';
-  c.garis.innerHTML = bag.map((b, i) => '<i class="seg" data-l="' + pct(b.s) + '" data-w="' + pct(b.e - b.s) + '">' + (i + 1) + '</i>').join('') +
+  c.garis.innerHTML = bag.map((b, i) => '<i class="seg' + (b.ai ? ' ai' : '') + '" data-l="' + pct(b.s) + '" data-w="' + pct(b.e - b.s) + '">' + (i + 1) + '</i>').join('') +
     (mulai != null ? '<i class="seg baru" data-l="' + pct(mulai) + '" data-w="0.8%"></i>' : '') + '<i class="kepala" id="kepala"></i>';
   c.garis.querySelectorAll('[data-l]').forEach(x => { x.style.left = x.dataset.l; x.style.width = x.dataset.w; });   // lewat CSSOM (aman untuk CSP)
 }
@@ -416,7 +416,7 @@ function gambarDaftar() {
   c.jml.textContent = bag.length; c.btnProses.disabled = !bag.length;
   c.btnProses.querySelector('span').textContent = bag.length ? 'Ambil ' + bag.length + ' bagian · pakai 1 jatah' : 'Ambil bagian';
   const opsi = (o, v) => Object.entries(o).map(([k, t]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
-  c.daftar.innerHTML = bag.map((b, i) => '<li class="bag"><span class="no">' + (i + 1) + '</span><span class="wkt">' + fmt1(b.s) + ' – ' + fmt1(b.e) + ' <small>· ' + (b.e - b.s).toFixed(1) + ' dtk</small></span>' +
+  c.daftar.innerHTML = bag.map((b, i) => '<li class="bag"><span class="no">' + (i + 1) + '</span><span class="wkt">' + fmt1(b.s) + ' – ' + fmt1(b.e) + ' <small>· ' + (b.e - b.s).toFixed(1) + ' dtk</small>' + (b.ket ? '<small class="ket">✨ ' + esc(b.ket) + '</small>' : '') + '</span>' +
     '<button class="hapus" type="button" data-h="' + i + '" aria-label="Hapus bagian ' + (i + 1) + '"><svg><use href="#i-x"/></svg></button>' +
     '<div class="efek"><select data-e="' + i + '" aria-label="Efek bagian ' + (i + 1) + '">' + opsi(EFEK, b.efek) + '</select>' +
     '<select data-s="' + i + '" aria-label="Suara bagian ' + (i + 1) + '"' + (/freeze|putus/.test(b.efek) ? '' : ' hidden') + '>' + opsi(SUARA, b.suara) + '</select></div></li>').join('');
@@ -425,6 +425,35 @@ c.daftar.onclick = e => { const b = e.target.closest('[data-h]'); if (b && !sibu
 c.daftar.onchange = e => { const t = e.target; if (t.dataset.e) { bag[+t.dataset.e].efek = t.value; gambarDaftar(); } if (t.dataset.s) bag[+t.dataset.s].suara = t.value; };
 function pilihMode(g) { gabung = g; c.modeGabung.classList.toggle('on', g); c.modePisah.classList.toggle('on', !g); c.modeGabung.setAttribute('aria-pressed', g); c.modePisah.setAttribute('aria-pressed', !g); }
 c.modeGabung.onclick = () => pilihMode(true); c.modePisah.onclick = () => pilihMode(false);
+
+/* ---------- Cari otomatis (AI menonton video) + transisi opsional ---------- */
+let aiKat = 'lucu', aiPjg = 30, pudar = false, kartuAI = [];
+const pilihChip = (box, b) => box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+const aiTulis = (t, k = '') => { const p = $('aiInfo'); p.textContent = t || 'AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.'; p.className = 'kecil' + (k ? ' ' + k : ''); };
+$('aiKat').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; aiKat = b.dataset.k; pilihChip($('aiKat'), b); $('aiTeks').hidden = aiKat !== 'sendiri'; if (aiKat === 'sendiri') $('aiTeks').focus(); };
+$('aiPjg').onclick = ev => { const b = ev.target.closest('[data-p]'); if (b) { aiPjg = +b.dataset.p; pilihChip($('aiPjg'), b); } };
+$('trClip').onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) { pudar = b.dataset.t === '1'; pilihChip($('trClip'), b); } };
+$('btnCari').onclick = async () => {
+  if (!vid || sibukProses) return;
+  const teks = $('aiTeks').value.trim();
+  if (aiKat === 'sendiri' && teks.length < 3) return aiTulis('Tulis dulu bagian seperti apa yang dicari.', 'gagal');
+  const b = $('btnCari'); sibuk(b, true, 'AI sedang menonton...'); aiTulis('Sedang menonton video... biasanya 30–90 detik, video panjang bisa lebih lama.');
+  const t0 = Date.now(), jalanT = setInterval(() => aiTulis('Sedang menonton video... ' + Math.round((Date.now() - t0) / 1000) + ' detik. Jangan tutup aplikasi.'), 1000);
+  try {
+    const d = await api('/pindai', { id: vid, kat: aiKat, teks, pjg: aiPjg }), dur = player && player.getDuration ? player.getDuration() : 0;
+    const baru = d.bagian.map(x => ({ s: x.a, e: dur ? Math.min(x.b, +dur.toFixed(2)) : x.b, u: x.u, ket: x.ket, ai: 1, efek: 'none', suara: 'dum' })).filter(x => x.e - x.s >= 1);
+    bag = bag.filter(x => !x.ai); let lewat = 0; for (const x of baru) if (!bag.some(y => x.s < y.e - 0.05 && x.e > y.s + 0.05)) bag.push(x); else lewat++;   // bagian manual tetap, saran AI yang menabrak dilewati
+    bag.sort((a, b) => a.s - b.s); kartuAI = d.kartu || []; gambarDaftar();
+    if (!baru.length) return aiTulis(d.alasan || 'AI tidak menemukan bagian yang cocok. Coba kategori lain atau tandai manual.', 'gagal');
+    pilihMode(d.saran === 'gabung');
+    aiTulis('✅ Saran AI: ' + (d.saran === 'gabung' ? 'cocok digabung' : 'lebih baik dipisah') + '. ' + d.alasan + ' Ketemu ' + (baru.length - lewat) + ' bagian' + (lewat ? ' (' + lewat + ' dilewati karena menabrak pilihanmu)' : '') + (kartuAI.length ? ' + ' + kartuAI.length + ' kartu info' : '') + '. Sisa Cari otomatis hari ini: ' + d.sisa + '.', 'saran');
+    getar(GETAR.selesai); c.daftar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (er) { aiTulis(er.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : er.message, 'gagal'); getar(GETAR.salah); }
+  finally { clearInterval(jalanT); sibuk(b, false); }
+};
+/* lama bagian di video hasil (ikut efek), dan kartu info yang jatuh di dalamnya */
+const lamaBag = b => { const d = b.e - b.s; return d * (b.efek === 'ulang' ? 3 : b.efek === 'lambat' ? 2 : 1) + (b.efek === 'freeze' ? 2.5 : b.efek === 'putus' ? 2 : 0); };
+const kartuBag = (b, mulaiDi) => kartuAI.filter(k => k.t >= b.s && k.t < b.e).map(k => { const x = b.efek === 'lambat' ? 2 : 1; return { t: mulaiDi + (k.t - b.s) * x, d: k.d * x, jenis: k.jenis, isi: k.isi }; });
 
 /* ---------- efek suara buatan sendiri (tanpa file dari luar) ---------- */
 async function buatSuara(jenis, dtk) {
@@ -490,10 +519,11 @@ const KELUAR = ['-r', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '
 const potongVF = z => { const w = Math.round(W * z / 2) * 2, h = Math.round(H * z / 2) * 2; return 'scale=' + w + ':' + h + ':force_original_aspect_ratio=increase,crop=' + W + ':' + H + ',setsar=1'; };
 let urut = 0;
 async function jalan(args) { const kode = await ff.exec(args); if (kode !== 0) throw new Error('Proses video gagal. Coba bagian yang lebih pendek.'); }
-async function klip(hd, s, d, z = 1, lambat = false) {
+async function klip(hd, s, d, z = 1, lambat = false, fd = false) {
   const out = 'k' + (urut++) + '.mp4', inp = hd ? ['-ss', '' + s, '-t', '' + d, '-i', 'v.mp4', '-ss', '' + s, '-t', '' + d, '-i', 'a.m4a', '-map', '0:v', '-map', '1:a']
     : ['-ss', '' + s, '-t', '' + d, '-i', 'g.mp4', '-map', '0:v', '-map', '0:a'];
-  await jalan([...inp, '-vf', potongVF(z) + (lambat ? ',setpts=2*PTS' : ''), ...(lambat ? ['-af', 'atempo=0.5'] : []), ...KELUAR, out]);
+  const L = d * (lambat ? 2 : 1), F = 0.25, af = [lambat ? 'atempo=0.5' : '', fd ? 'afade=t=in:d=' + F + ',afade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''].filter(Boolean).join(',');
+  await jalan([...inp, '-vf', potongVF(z) + (lambat ? ',setpts=2*PTS' : '') + (fd ? ',fade=t=in:d=' + F + ',fade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''), ...(af ? ['-af', af] : []), ...KELUAR, out]);
   return out;
 }
 async function diam(gambar, suara, d, zoom) {
@@ -503,10 +533,10 @@ async function diam(gambar, suara, d, zoom) {
   await jalan(['-loop', '1', '-framerate', '30', '-t', '' + d, '-i', gambar, '-i', wav, '-map', '0:v', '-map', '1:a', '-vf', vf, '-t', '' + d, ...KELUAR, out]);
   return out;
 }
-async function buatBagian(b, hd) {
+async function buatBagian(b, hd, fd = false) {
   const d = +(b.e - b.s).toFixed(2), segs = [];
   if (b.efek === 'ulang') for (const z of [1, 1.2, 1.45]) segs.push(await klip(hd, b.s, d, z));
-  else segs.push(await klip(hd, b.s, d, 1, b.efek === 'lambat'));
+  else segs.push(await klip(hd, b.s, d, 1, b.efek === 'lambat', fd && !/freeze|putus/.test(b.efek)));   // pudar halus hanya di bagian tanpa efek tambahan
   if (b.efek === 'freeze') {
     const png = 'f' + urut + '.png';
     await jalan(['-ss', '' + Math.max(b.s, b.e - 0.08), '-i', hd ? 'v.mp4' : 'g.mp4', '-frames:v', '1', png]);
@@ -525,7 +555,7 @@ let hasilBlob = [], hasilAman = true;
 function tampilHasil(berkas) {
   hasilUrl.forEach(URL.revokeObjectURL); hasilUrl = []; hasilBlob = []; hasilAman = !berkas.length;
   c.hasilClip.innerHTML = (berkas.length > 1 ? '<button class="btn gold" type="button" data-kirim="semua"><svg><use href="#i-edit"/></svg><span>Kirim semua ke Edit Video</span></button>' : '') +
-    berkas.map(([data, nama], i) => { const b = new Blob([data.buffer], { type: 'video/mp4' }), u = URL.createObjectURL(b); hasilUrl.push(u); hasilBlob.push([b, nama]);
+    berkas.map(([data, nama, kartu], i) => { const b = new Blob([data.buffer], { type: 'video/mp4' }), u = URL.createObjectURL(b); hasilUrl.push(u); hasilBlob.push([b, nama, kartu || []]);
     return '<div class="hasilv"><video src="' + u + '" controls playsinline></video><button class="btn gold small" type="button" data-kirim="' + i + '"><svg><use href="#i-edit"/></svg><span>Kirim ke Edit Video</span></button><a class="btn ghost small" href="' + u + '" download="' + esc(nama) + '"><svg><use href="#i-down"/></svg><span>Unduh ke galeri</span></a></div>'; }).join('') +
     (iOS ? '<p class="kecil">Di iPhone/iPad: kalau tidak tersimpan, putar videonya, tekan Bagikan, lalu Simpan Video.</p>' : '');
 }
@@ -534,7 +564,7 @@ c.hasilClip.onclick = async e => {
   const b = e.target.closest('[data-kirim]'); if (!b) return;
   const daftar = b.dataset.kirim === 'semua' ? hasilBlob : [hasilBlob[+b.dataset.kirim]];
   sibuk(b, true, 'Mengirim...');
-  try { for (const [blob, nama] of daftar) await tambahKlip(blob, nama); hasilAman = true; bukaLayar('edit'); pesan(daftar.length + ' video masuk ke Edit Video.'); }
+  try { for (const [blob, nama, kartu] of daftar) await tambahKlip(blob, nama, kartu); hasilAman = true; bukaLayar('edit'); const nk = daftar.reduce((n, x) => n + (x[2] || []).length, 0); if (nk) bukaAlat('info'); pesan(daftar.length + ' video masuk ke Edit Video' + (nk ? ' + ' + nk + ' kartu info. Cek isinya di menu Info.' : '.')); }
   catch (er) { galatC('Gagal mengirim video ke Edit Video.'); } finally { sibuk(b, false); }
 };
 c.btnProses.onclick = async () => {
@@ -549,12 +579,15 @@ c.btnProses.onclick = async () => {
     const hd = false;    // file dari server sudah berisi gambar + suara (720p)
     await unduh(await tungguOlah(info.kode), 'g.mp4', 'Mengunduh video...', 0.15, 0.5);
     const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
-    for (let i = 0; i < bag.length; i++) {
-      status('Memotong bagian ' + (i + 1) + ' dari ' + bag.length + '...', 0.5 + 0.45 * i / bag.length);
-      const segs = await buatBagian(bag[i], hd);
-      if (gabung) semua.push(...segs); else berkas.push([await satukan(segs, 'b' + i + '.mp4'), dasar + '_bagian' + (i + 1) + '.mp4']);
+    const urutan = gabung ? bag.map((b, i) => [b, i]).sort((x, y) => ((x[0].u ?? 99) - (y[0].u ?? 99)) || x[1] - y[1]).map(x => x[0]) : bag;   // gabung: ikut urutan saran AI (paling kuat di akhir)
+    const kartuGab = []; let t = 0;
+    for (let i = 0; i < urutan.length; i++) {
+      status('Memotong bagian ' + (i + 1) + ' dari ' + urutan.length + '...', 0.5 + 0.45 * i / urutan.length);
+      const b = urutan[i], segs = await buatBagian(b, hd, pudar && gabung);
+      if (gabung) { semua.push(...segs); kartuGab.push(...kartuBag(b, t)); t += lamaBag(b); }
+      else berkas.push([await satukan(segs, 'b' + i + '.mp4'), dasar + '_bagian' + (i + 1) + '.mp4', kartuBag(b, 0)]);
     }
-    if (gabung) { status('Menggabungkan semua bagian...', 0.96); berkas.push([await satukan(semua, 'hasil.mp4'), dasar + '_ClipperKu.mp4']); }
+    if (gabung) { status('Menggabungkan semua bagian...', 0.96); berkas.push([await satukan(semua, 'hasil.mp4'), dasar + '_ClipperKu.mp4', kartuGab]); }
     tampilHasil(berkas);
     status('Berhasil! Video siap disimpan.', 1);
     clearTimeout(tLama);
@@ -579,7 +612,7 @@ else tampilPin();
    ===================================================================== */
 const e = {}; ['eInfo','btnSimpanEdit','prev','layar','ev','lapis','ePlay','eKosong','eJam','eRng','eTot','strip','eBerkas','panel','alat','eStatus','eStatusTeks','ePita','eErr','eHasil','fLogo','fSuara'].forEach(i => e[i] = $(i));
 const TD = 0.5;                                   // lama transisi (detik)
-const S = { klip: [], tr: [], subs: [], gaya: 'tiktok', posSub: 0.78, suara: [], wm: { teks: '', logo: null, logoImg: null, alfa: 0.75, kunci: [{ t: 0, x: 0.72, y: 0.9 }], aktif: false } };
+const S = { klip: [], tr: [], subs: [], kartu: [], gaya: 'tiktok', posSub: 0.78, suara: [], wm: { teks: '', logo: null, logoImg: null, alfa: 0.75, kunci: [{ t: 0, x: 0.72, y: 0.9 }], aktif: false } };
 let pilih = 0, pilihSb = -1, alatAktif = 'potong', gWaktu = 0, main = false, katTr = 'Populer', katSnd = 'Ketawa', nid = 1;
 const galatE = t => { e.eErr.textContent = t; e.eErr.hidden = !t; };
 let tLamaE = 0;
@@ -756,12 +789,14 @@ const total = () => { const a = awal(); return S.klip.length ? a[a.length - 1] +
 function klipDi(g) { const a = awal(); let i = 0; for (let j = 0; j < a.length; j++) if (g >= a[j] - 1e-6) i = j; return { i, lokal: g - a[i] }; }
 
 /* ---------- tambah video ---------- */
-async function tambahKlip(blob, nama) {
+async function tambahKlip(blob, nama, kartu) {
   const url = URL.createObjectURL(blob), v = document.createElement('video'); v.preload = 'metadata'; v.src = url;
   const d = await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('lama')), 15000); v.onloadedmetadata = () => { clearTimeout(t); ok(v.duration); }; v.onerror = () => { clearTimeout(t); no(new Error('rusak')); }; });
   if (!isFinite(d) || d <= 0) throw new Error('kosong');
   if (S.klip.length) S.tr.push('none');
   S.klip.push({ id: nid++, sumber: url, blob, nama: (nama || 'video').slice(0, 30), in: 0, out: d });
+  const st = awal()[S.klip.length - 1];   // kartu info dari Cari otomatis ikut pindah ke garis waktu Edit
+  (kartu || []).forEach(k => S.kartu.push({ u: nid++, a: +(st + k.t).toFixed(2), b: +(st + Math.min(k.t + k.d, d)).toFixed(2), jenis: k.jenis, isi: k.isi.slice() }));
   gambarStrip(); if (S.klip.length === 1) await lompat(0); bukaAlat(alatAktif);
 }
 e.eBerkas.onchange = async () => {
@@ -793,6 +828,7 @@ const ctxL = e.lapis.getContext('2d');
 function gambarLapis() {
   ctxL.clearRect(0, 0, 720, 1280);
   const s = S.subs.find(x => gWaktu >= x.a && gWaktu < x.b); if (s) gambarSub(ctxL, s, gWaktu);
+  S.kartu.forEach(k => { if (gWaktu >= k.a && gWaktu < k.b) gambarKartu(ctxL, k, gWaktu); });
   gambarWm(ctxL, gWaktu, alatAktif === 'watermark' && !main);
 }
 function segarE() {
@@ -880,7 +916,7 @@ async function langkah() {
 e.ePlay.onclick = putarE;
 /* geser dengan magnet: menempel ke awal klip, sambungan, subtitle, suara, titik watermark (dan bergetar) */
 let magnetTerakhir = -1;
-const titikMagnet = () => [...awal(), total(), ...S.subs.flatMap(s => [s.a, s.b]), ...S.suara.map(s => s.t), ...S.wm.kunci.map(k => k.t)];
+const titikMagnet = () => [...awal(), total(), ...S.subs.flatMap(s => [s.a, s.b]), ...S.suara.map(s => s.t), ...S.wm.kunci.map(k => k.t), ...S.kartu.map(k => k.a)];
 e.eRng.oninput = () => {
   if (main) jeda();
   let g = +e.eRng.value / 1000 * total(); const jarak = Math.max(0.12, total() * 0.012);
@@ -894,7 +930,7 @@ const geserE = d => { if (main) jeda(); lompat(gWaktu + d); getar(8); };
 function bukaAlat(a) {
   alatAktif = a; e.alat.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.a === a));
   e.layar.classList.toggle('seret', a === 'watermark');
-  ({ potong: panelPotong, transisi: panelTransisi, subtitle: panelSubtitle, suara: panelSuara, watermark: panelWm })[a](); segarE();
+  ({ potong: panelPotong, transisi: panelTransisi, subtitle: panelSubtitle, suara: panelSuara, watermark: panelWm, info: panelInfo })[a](); segarE();
 }
 e.alat.onclick = ev => { const b = ev.target.closest('button'); if (b) bukaAlat(b.dataset.a); };
 const P = h => e.panel.innerHTML = h;
@@ -976,6 +1012,45 @@ function panelWm() {
   $('wHapusLogo').onclick = () => { S.wm.logoImg = null; S.wm.logo = null; panelWm(); segarE(); };
   $('wPindah').onclick = () => { const t = +gWaktu.toFixed(2), k = kunciAktif(t); if (Math.abs(k.t - t) < 0.2) return pesan('Sudah ada titik di detik ini. Geser saja watermark-nya.'); S.wm.kunci.push({ t, x: k.x, y: k.y }); S.wm.kunci.sort((a, b) => a.t - b.t); getar(15); panelWm(); segarE(); };
   e.panel.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const i = +b.dataset.k; if (i && confirmHapusKunci(i)) return; lompat(S.wm.kunci[i].t).then(panelWm); });
+}
+/* ---------- kartu info (muncul bergerak di layar) ---------- */
+const JENIS = { banding: ['⚖ Perbandingan', 'Rp16.000 | = | $1'], angka: ['🔢 Angka naik', '1.000.000 | penonton'], poin: ['📋 Daftar poin', 'Judul | poin 1 | poin 2'], kata: ['💥 Kata meletup', 'WOW'] };
+let jenisBaru = 'banding';
+function kotakBulat(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function hurufPas(ctx, teks, berat, ukuran, maks) { let u = ukuran; do { ctx.font = berat + ' ' + u + 'px ' + FONT; } while (ctx.measureText(teks).width > maks && (u -= 2) > 14); }
+function gambarKartu(ctx, k, t) {
+  const p = Math.min(1, Math.max(0, (t - k.a) / 0.36)), e2 = 1 - Math.pow(1 - p, 3), keluar = Math.min(1, Math.max(0, (k.b - t) / 0.2)), isi = k.isi;
+  ctx.save(); ctx.globalAlpha = Math.min(e2, keluar); ctx.translate(360, 380 + (1 - e2) * 60); ctx.scale(0.8 + 0.2 * e2, 0.8 + 0.2 * e2);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (k.jenis === 'kata') {
+    hurufPas(ctx, isi[0], '900', 96, 640); ctx.lineJoin = 'round'; ctx.lineWidth = 16; ctx.strokeStyle = '#111'; ctx.strokeText(isi[0], 0, 0); ctx.fillStyle = '#FFD23F'; ctx.fillText(isi[0], 0, 0);
+    ctx.restore(); return;
+  }
+  const h = k.jenis === 'poin' ? 90 + 60 * (isi.length - 1) : 170;
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 24; ctx.fillStyle = 'rgba(255,255,255,.96)'; kotakBulat(ctx, -310, -h / 2, 620, h, 28); ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fillStyle = '#FF8A5B'; kotakBulat(ctx, -310, -h / 2, 12, h, 6); ctx.fill(); ctx.fillStyle = '#16161B';
+  if (k.jenis === 'banding') {
+    hurufPas(ctx, isi[0] || '', '800', 46, 250); ctx.fillText(isi[0] || '', -165, 0); hurufPas(ctx, isi[2] || '', '800', 46, 250); ctx.fillText(isi[2] || '', 165, 0);
+    ctx.font = '900 48px ' + FONT; ctx.fillStyle = '#FF8A5B'; ctx.fillText(isi[1] || 'vs', 0, 0);
+  } else if (k.jenis === 'angka') {
+    const m = (isi[0] || '').match(/^(\D*)([\d.,]+)(.*)$/), n = m ? +m[2].replace(/[.,]/g, '') : NaN;
+    const tampil = m && isFinite(n) && n < 1e12 ? m[1] + Math.round(n * e2).toLocaleString('id-ID') + m[3] : isi[0] || '';   // angka berjalan naik
+    hurufPas(ctx, tampil, '900', 72, 560); ctx.fillText(tampil, 0, -18); ctx.font = '700 30px ' + FONT; ctx.fillStyle = '#555'; ctx.fillText(isi[1] || '', 0, 46);
+  } else {
+    ctx.textAlign = 'left'; hurufPas(ctx, isi[0] || '', '900', 40, 540); ctx.fillText(isi[0] || '', -270, -h / 2 + 50);
+    isi.slice(1).forEach((x, i) => { hurufPas(ctx, '• ' + x, '700', 34, 540); ctx.fillText('• ' + x, -270, -h / 2 + 110 + 60 * i); });
+  }
+  ctx.restore();
+}
+function panelInfo() {
+  P('<h3>Kartu info</h3><div class="chips">' + Object.entries(JENIS).map(([k, [n]]) => '<button class="chip2' + (k === jenisBaru ? ' on' : '') + '" data-j="' + k + '">' + n + '</button>').join('') + '</div>' +
+    '<button class="btn ghost small" id="kTambah"><span>+ Kartu di detik ' + fmt1(gWaktu) + '</span></button>' +
+    '<div class="daftar2" id="kList">' + (S.kartu.length ? S.kartu.map((k, i) => '<div class="sub-r kartu-r"><span>' + JENIS[k.jenis][0].split(' ')[0] + ' ' + fmt1(k.a) + '</span><input class="isian s" data-i="' + i + '" value="' + esc(k.isi.join(' | ')) + '" maxlength="100" aria-label="Isi kartu ' + (i + 1) + '"><button class="hapus" data-h="' + i + '" aria-label="Hapus kartu ' + (i + 1) + '">' + IK('i-x') + '</button></div>').join('') : '<p class="muted kecil">Belum ada kartu. Kartu dari Cari otomatis muncul di sini.</p>') + '</div>' +
+    '<p class="muted kecil">Pisahkan isi dengan tanda | . Ketuk jam untuk lompat ke kartu. ⚠ Angka dari AI (mis. kurs) bisa salah atau sudah lama, cek dulu.</p>');
+  e.panel.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { jenisBaru = b.dataset.j; panelInfo(); });
+  $('kTambah').onclick = () => { if (!S.klip.length) return pesan('Tambah video dulu.'); const a = +gWaktu.toFixed(2); S.kartu.push({ u: nid++, a, b: +Math.min(total(), a + 2.5).toFixed(2), jenis: jenisBaru, isi: JENIS[jenisBaru][1].split(' | ') }); S.kartu.sort((x, y) => x.a - y.a); getar(15); panelInfo(); segarE(); };
+  $('kList').oninput = ev => { const i = ev.target.dataset.i; if (i != null) { S.kartu[+i].isi = ev.target.value.split('|').map(x => x.trim()).filter(Boolean).slice(0, 4); if (!S.kartu[+i].isi.length) S.kartu[+i].isi = [' ']; segarE(); } };
+  $('kList').onclick = ev => { const b = ev.target.closest('[data-h]'); if (b) { S.kartu.splice(+b.dataset.h, 1); panelInfo(); segarE(); } else { const r = ev.target.closest('.kartu-r'); if (r && ev.target.tagName !== 'INPUT') lompat(S.kartu[+r.querySelector('input').dataset.i].a + 0.4); } };
 }
 function confirmHapusKunci(i) { if (Math.abs(S.wm.kunci[i].t - gWaktu) < 0.05) { S.wm.kunci.splice(i, 1); panelWm(); segarE(); return true; } return false; }
 e.fLogo.onchange = () => {
@@ -1075,6 +1150,11 @@ async function simpanEdit() {
       if (S.gaya === 'menyala') { const kt = s.kata && s.kata.length ? s.kata : s.teks.split(/\s+/).map((w, i, a) => ({ a: s.a + (s.b - s.a) * i / a.length, b: s.a + (s.b - s.a) * (i + 1) / a.length }));
         for (const k of kt) { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, (k.a + k.b) / 2); lapisan.push([k.a, k.b, await kePng(kan)]); } }
       else { cx.clearRect(0, 0, 720, 1280); gambarSub(cx, s, s.a); lapisan.push([s.a, s.b, await kePng(kan)]); }
+    }
+    for (const k of S.kartu) {   // kartu info: 4 gambar untuk gerakan muncul, lalu gambar penuh
+      const titik = [0.09, 0.18, 0.27, 0.36];
+      for (let j = 0; j < titik.length; j++) { cx.clearRect(0, 0, 720, 1280); gambarKartu(cx, k, k.a + titik[j]); lapisan.push([k.a + (j ? titik[j - 1] : 0), Math.min(k.b, k.a + titik[j]), await kePng(kan)]); }
+      cx.clearRect(0, 0, 720, 1280); gambarKartu(cx, k, (k.a + k.b) / 2); lapisan.push([k.a + 0.36, k.b, await kePng(kan)]);
     }
     if (S.wm.teks || S.wm.logoImg) for (let i = 0; i < S.wm.kunci.length; i++) { const k = S.wm.kunci[i], b = S.wm.kunci[i + 1] ? S.wm.kunci[i + 1].t : total() + 1; cx.clearRect(0, 0, 720, 1280); gambarWm(cx, k.t, false); lapisan.push([k.t, b, await kePng(kan)]); }
     for (const L of lapisan) { const nama = 'L' + idx + '.png'; await ff.writeFile(nama, L[2]); masuk.push('-i', nama);
