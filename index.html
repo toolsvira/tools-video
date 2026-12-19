@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data: https://i.ytimg.com; media-src 'self' blob:; style-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' https://unpkg.com https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; manifest-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data: https://unpkg.com https://*.workers.dev https://*.savenow.to; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data: https://i.ytimg.com; media-src 'self' blob:; style-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; manifest-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data: https://unpkg.com https://*.workers.dev https://*.savenow.to https://cdn.jsdelivr.net https://storage.googleapis.com; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>ClipperKu</title>
 <meta name="description" content="Potong bagian lucu video YouTube dan ambil frame dari video scene.">
 <meta name="theme-color" content="#121216">
@@ -42,6 +42,10 @@
   <symbol id="i-wm" viewBox="0 0 24 24"><path d="M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 10h10M7 14h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-ai" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="currentColor"/></symbol>
+  <symbol id="i-cek" viewBox="0 0 24 24"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-jam" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-titik" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+  <symbol id="i-wajah" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 10h.01M15 10h.01M9 15c1.5 1 4.5 1 6 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></symbol>
 </svg>
 
@@ -66,7 +70,7 @@
       <h2>Soal video kamu</h2>
       <p>Menu Frame: video tidak diunggah ke mana pun.<br>Menu Clipper: link YouTube dikirim ke layanan unduh, lalu dipotong di perangkatmu.</p>
       <button class="btn ghost small" id="btnGantiPin" type="button"><span>Ganti PIN</span></button>
-      <p class="muted">Versi 3.6.2</p>
+      <p class="muted">Versi 3.7</p>
     </div>
   </header>
 
@@ -110,12 +114,15 @@
         <p class="kecil rasio" id="rasioInfo"></p>
         <div class="kartu aibox" id="aiBox" hidden>
           <p class="lbl"><svg class="ik"><use href="#i-ai"/></svg> Cari otomatis: bagian yang</p>
-          <div class="chips" id="aiKat"><button class="chip2 on" type="button" data-k="lucu">😂 Lucu</button><button class="chip2" type="button" data-k="edukasi">📚 Edukasi</button><button class="chip2" type="button" data-k="dramatis">😮 Dramatis</button><button class="chip2" type="button" data-k="bijak">💬 Kata bijak</button><button class="chip2" type="button" data-k="motivasi">🔥 Motivasi</button><button class="chip2" type="button" data-k="fakta">💡 Fakta unik</button><button class="chip2" type="button" data-k="sendiri">✍ Tulis sendiri</button></div>
+          <div class="chips" id="aiKat"><button class="chip2 on" type="button" data-k="lucu">Lucu</button><button class="chip2" type="button" data-k="edukasi">Edukasi</button><button class="chip2" type="button" data-k="dramatis">Dramatis</button><button class="chip2" type="button" data-k="bijak">Kata bijak</button><button class="chip2" type="button" data-k="motivasi">Motivasi</button><button class="chip2" type="button" data-k="fakta">Fakta unik</button><button class="chip2" type="button" data-k="sendiri">Tulis sendiri</button></div>
           <input class="isian s" id="aiTeks" maxlength="60" placeholder="Mis. bagian saat kucingnya jatuh" hidden>
           <p class="lbl">Panjang tiap bagian</p>
-          <div class="chips" id="aiPjg"><button class="chip2 on" type="button" data-p="0">✨ Otomatis</button><button class="chip2" type="button" data-p="15">15 dtk</button><button class="chip2" type="button" data-p="30">30 dtk</button><button class="chip2" type="button" data-p="60">60 dtk</button></div>
+          <div class="chips" id="aiPjg"><button class="chip2 on" type="button" data-p="0">Otomatis</button><button class="chip2" type="button" data-p="15">15 dtk</button><button class="chip2" type="button" data-p="30">30 dtk</button><button class="chip2" type="button" data-p="60">60 dtk</button></div>
+          <p class="lbl">Bentuk hasil</p>
+          <div class="chips" id="aiBentuk"><button class="chip2 on" type="button" data-b="sumber">Ikuti sumber</button><button class="chip2" type="button" data-b="wajah"><svg class="ik"><use href="#i-wajah"/></svg> 9:16 ikuti wajah</button></div>
           <button class="btn gold" id="btnCari" type="button"><svg><use href="#i-ai"/></svg><span>Cari otomatis</span></button>
-          <p class="kecil" id="aiInfo">AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.</p>
+          <ol class="langkah" id="aiLangkah" hidden></ol>
+          <p class="kecil" id="aiInfo">AI mengubah ucapan jadi tulisan, lalu memilih dan menilai bagian terbaik. Mencari memakai 1 jatah unduh; Ambil video yang sama hari ini tidak dipotong lagi.</p>
         </div>
         <div id="manualBox">
         <div class="tiga">

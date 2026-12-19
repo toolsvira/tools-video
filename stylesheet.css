@@ -233,3 +233,11 @@ h1{flex:1;font-size:26px;font-weight:800;letter-spacing:-.3px}
 .rasio{margin:6px 0 0;color:#b9b0ff}.rasio:empty{display:none}
 .layar video{object-fit:contain}
 .layar.lebar{height:auto;width:100%}
+/* v3.7: langkah Cari otomatis + nilai */
+.langkah{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.langkah li{display:flex;align-items:center;gap:8px;background:#1c1c22;border-radius:10px;padding:9px 10px;font-size:13px;color:#777}
+.langkah li svg{width:16px;height:16px;flex:none}.langkah li.ok{color:#9fd8ab}.langkah li.jalan{color:#c9c2ff;outline:1px solid #3b3366}
+.daftar .ket .nil{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:20px;border-radius:10px;background:#2f6b45;color:#fff;font-size:11px;margin-right:6px}
+.daftar .ket i{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.aibox .ik{width:16px;height:16px;vertical-align:-3px}
+.aibox .chip2{display:inline-flex;align-items:center;gap:4px}

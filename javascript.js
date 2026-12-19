@@ -356,7 +356,8 @@ c.btnTampil.onclick = async () => {
     await muatYT(); vid = id; bag = []; kartuAI = []; aiTulis(''); mulai = null; gambarDaftar();
     c.panelClip.hidden = false;
     c.yt.parentNode.classList.toggle('tegak', /shorts\//.test(c.link.value));
-    $('rasioInfo').textContent = '📐 Rasio: ' + (/shorts\//.test(c.link.value) ? '9:16 tegak' : '16:9 mendatar (dicek lagi saat diunduh)') + ' · hasil ikut sumber, gambar penuh';
+    ucapan = null; $('aiLangkah').hidden = true;
+    $('rasioInfo').textContent = 'Rasio: ' + (/shorts\//.test(c.link.value) ? '9:16 tegak' : '16:9 mendatar (dicek lagi saat diunduh)') + ' · hasil ikut sumber, gambar penuh';
     if (player && player.loadVideoById) player.loadVideoById(id);
     else { if (player && player.destroy) try { player.destroy(); } catch (x) {}   // pemutar lama belum siap: buat ulang
       if (!$('yt')) { const d = document.createElement('div'); d.id = 'yt'; c.yt.parentNode.appendChild(d); } c.yt = $('yt');
@@ -423,7 +424,7 @@ function gambarDaftar() {
   c.jml.textContent = bag.length; c.btnProses.disabled = !bag.length;
   c.btnProses.querySelector('span').textContent = bag.length ? 'Ambil ' + bag.length + ' bagian · pakai 1 jatah' : 'Ambil bagian';
   const opsi = (o, v) => Object.entries(o).map(([k, t]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + t + '</option>').join('');
-  c.daftar.innerHTML = bag.map((b, i) => '<li class="bag"><span class="no">' + (i + 1) + '</span><span class="wkt">' + fmt1(b.s) + ' – ' + fmt1(b.e) + ' <small>· ' + (b.e - b.s).toFixed(1) + ' dtk</small>' + (b.ket ? '<small class="ket">✨ ' + esc(b.ket) + '</small>' : '') + '</span>' +
+  c.daftar.innerHTML = bag.map((b, i) => '<li class="bag"><span class="no">' + (i + 1) + '</span><span class="wkt">' + fmt1(b.s) + ' – ' + fmt1(b.e) + ' <small>· ' + (b.e - b.s).toFixed(1) + ' dtk</small>' + (b.ket ? '<small class="ket">' + (b.nilai ? '<b class="nil">' + b.nilai + '</b>' : '') + esc(b.ket) + (b.alasan ? '<i>' + esc(b.alasan) + '</i>' : '') + '</small>' : '') + '</span>' +
     '<button class="hapus" type="button" data-h="' + i + '" aria-label="Hapus bagian ' + (i + 1) + '"><svg><use href="#i-x"/></svg></button>' +
     '<div class="efek"><select data-e="' + i + '" aria-label="Efek bagian ' + (i + 1) + '">' + opsi(EFEK, b.efek) + '</select>' +
     '<select data-s="' + i + '" aria-label="Suara bagian ' + (i + 1) + '"' + (/freeze|putus/.test(b.efek) ? '' : ' hidden') + '>' + opsi(SUARA, b.suara) + '</select></div></li>').join('');
@@ -433,69 +434,120 @@ c.daftar.onchange = e => { const t = e.target; if (t.dataset.e) { bag[+t.dataset
 function pilihMode(g) { gabung = g; c.modeGabung.classList.toggle('on', g); c.modePisah.classList.toggle('on', !g); c.modeGabung.setAttribute('aria-pressed', g); c.modePisah.setAttribute('aria-pressed', !g); }
 c.modeGabung.onclick = () => pilihMode(true); c.modePisah.onclick = () => pilihMode(false);
 
-/* ---------- Cari otomatis (AI menonton video) + transisi opsional ---------- */
-let aiKat = 'lucu', aiPjg = 0, pudar = false, kartuAI = [];
+/* ---------- Cari otomatis ala AutoClip: suara → tulisan → pilih & nilai (mode visual kalau tanpa omongan) ---------- */
+let ikutWajah = false, aiKat = 'lucu', aiPjg = 0, aiBentuk = 'sumber', pudar = false, kartuAI = [], ucapan = null;
 const pilihChip = (box, b) => box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-const aiTulis = (t, k = '') => { const p = $('aiInfo'); p.textContent = t || 'AI menonton videonya lalu menandai bagian di garis waktu. Memindai tidak memakai jatah unduh.'; p.className = 'kecil' + (k ? ' ' + k : ''); };
+const aiTulis = (t, k = '') => { const p = $('aiInfo'); p.textContent = t || 'AI mengubah ucapan jadi tulisan, lalu memilih dan menilai bagian terbaik. Mencari memakai 1 jatah unduh; Ambil video yang sama hari ini tidak dipotong lagi.'; p.className = 'kecil' + (k ? ' ' + k : ''); };
 $('aiKat').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; aiKat = b.dataset.k; pilihChip($('aiKat'), b); $('aiTeks').hidden = aiKat !== 'sendiri'; if (aiKat === 'sendiri') $('aiTeks').focus(); };
 $('aiPjg').onclick = ev => { const b = ev.target.closest('[data-p]'); if (b) { aiPjg = +b.dataset.p; pilihChip($('aiPjg'), b); } };
+$('aiBentuk').onclick = ev => { const b = ev.target.closest('[data-b]'); if (b) { aiBentuk = b.dataset.b; pilihChip($('aiBentuk'), b); } };
 $('trClip').onclick = ev => { const b = ev.target.closest('[data-t]'); if (b) { pudar = b.dataset.t === '1'; pilihChip($('trClip'), b); } };
+let LANGKAH = [];
+function tahap(i, ganti) {   // daftar langkah yang dicentang satu per satu
+  if (ganti) LANGKAH[i] = ganti;
+  const ol = $('aiLangkah'); ol.hidden = false;
+  ol.innerHTML = LANGKAH.map((t, j) => '<li class="' + (j < i ? 'ok' : j === i ? 'jalan' : 'nanti') + '">' + IK(j < i ? 'i-cek' : j === i ? 'i-jam' : 'i-titik') + '<span>' + esc(t) + '</span></li>').join('');
+}
+/* geser ke awal & akhir kalimat memakai tulisan ucapan (waktu asli video) */
+function snapKalimat(i, segs, dur) {
+  const b = bag[i], prev = bag[i - 1], next = bag[i + 1], akhir = [], mulai = [];
+  segs.filter(x => x.b >= b.s - 4 && x.a <= b.e + 9).forEach(x => { akhir.push(x.b); mulai.push(x.a);
+    (x.kata || []).forEach((k, n, arr) => { if (/[.?!…]["')]*$/.test(String(k.w).trim())) { akhir.push(k.b); if (arr[n + 1]) mulai.push(arr[n + 1].a); } }); });
+  if (!akhir.length) return false;
+  const e1 = akhir.filter(t => t >= b.e - 1 && t <= b.e + 8).sort((x, y) => x - y)[0];
+  if (e1 != null) b.e = +Math.min(e1 + 0.25, next ? next.s - 0.05 : 1e9, dur).toFixed(2);
+  const s1 = mulai.filter(t => t <= b.s + 1 && t >= b.s - 3).sort((x, y) => y - x)[0];
+  if (s1 != null) b.s = +Math.max(prev ? prev.e + 0.05 : 0, s1 - 0.15).toFixed(2);
+  return true;
+}
+async function kirimSuara(nama) {
+  const data = await ff.readFile(nama);
+  if (data.length > 19.5 * 1048576) return null;   // terlalu panjang untuk diubah jadi tulisan sekali kirim → mode visual
+  const fd = new FormData(); fd.append('file', new Blob([data.buffer], { type: 'audio/mp4' }), 'a.m4a');
+  const r = await fetch(WORKER + '/transkrip', { method: 'POST', headers: { 'X-PIN': pin }, body: fd }), d = await r.json().catch(() => ({ ok: false }));
+  return d.ok ? d.data : null;
+}
 $('btnCari').onclick = async () => {
   if (!vid || sibukProses) return;
   const teks = $('aiTeks').value.trim();
   if (aiKat === 'sendiri' && teks.length < 3) return aiTulis('Tulis dulu bagian seperti apa yang dicari.', 'gagal');
-  const b = $('btnCari'); sibuk(b, true, 'AI sedang menonton...'); aiTulis('Sedang menonton video... biasanya 30–90 detik, video panjang bisa lebih lama.');
-  const t0 = Date.now(), jalanT = setInterval(() => aiTulis('Sedang menonton video... ' + Math.round((Date.now() - t0) / 1000) + ' detik. Jangan tutup aplikasi.'), 1000);
+  const b = $('btnCari'); sibukProses = true; sibuk(b, true, 'Sedang mencari...'); aiTulis('Biasanya 1–2 menit untuk video 30 menit. Jangan tutup aplikasi.');
+  LANGKAH = ['Mengunduh suara video', 'Mengubah ucapan jadi tulisan', 'Memilih dan menilai bagian', 'Merapikan ke awal dan akhir kalimat'];
   try {
-    const d = await api('/pindai', { id: vid, kat: aiKat, teks, pjg: aiPjg }), dur = player && player.getDuration ? player.getDuration() : 0;
-    const baru = d.bagian.map(x => ({ s: x.a, e: dur ? Math.min(x.b, +dur.toFixed(2)) : x.b, u: x.u, ket: x.ket, ai: 1, efek: 'none', suara: 'dum' })).filter(x => x.e - x.s >= 1);
+    await siapFF(); tahap(0);
+    let ia = simpananInfo[vid + ':a'];   // suara saja (mp3); kalau ditolak layanan, pakai video 720 (jatah tetap 1)
+    if (!ia || Date.now() - ia.t > 3600e3) { ia = { t: Date.now(), d: await api('/info', { id: vid, fmt: 'mp3' }).catch(() => api('/info', { id: vid })) }; simpananInfo[vid + ':a'] = ia; simpanInfo(); tulisKuota(ia.d.sisa); }
+    await unduh(await tungguOlah(ia.d.kode), 'a.src', 'Mengunduh suara video...', 0.05, 0.35);
+    tahap(1); status('Mengubah ucapan jadi tulisan...', 0.4);
+    await jalan(['-i', 'a.src', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '32k', 'ucap.m4a']);
+    const segs = await kirimSuara('ucap.m4a'), dur = player && player.getDuration ? player.getDuration() : 0;
+    const kataN = (segs || []).reduce((n, x) => n + String(x.teks || '').split(/\s+/).filter(Boolean).length, 0), bicara = segs && kataN >= Math.max(30, (dur || 60) / 60 * 15);
+    let d, mode;
+    if (bicara) { ucapan = segs; mode = 'ucap'; tahap(2); status('Memilih dan menilai bagian...', 0.7);
+      d = await api('/pilih', { kat: aiKat, teks, pjg: aiPjg, baris: segs.map(x => '[' + x.a.toFixed(1) + '-' + x.b.toFixed(1) + '] ' + x.teks).join('\n') }); }
+    else { ucapan = null; mode = 'visual'; LANGKAH[3] = 'Dirapikan ke pergantian adegan saat Ambil'; tahap(2, 'Hampir tidak ada omongan: AI menonton video (mode visual)'); status('AI menonton video...', 0.7);
+      d = await api('/pindai', { id: vid, kat: aiKat, teks, pjg: aiPjg }); }
+    const baru = d.bagian.map(x => ({ s: x.a, e: dur ? Math.min(x.b, +dur.toFixed(2)) : x.b, u: x.u, ket: x.ket, nilai: x.nilai, alasan: x.alasan, mode, ai: 1, efek: 'none', suara: 'dum' })).filter(x => x.e - x.s >= 1);
     bag = bag.filter(x => !x.ai); let lewat = 0; for (const x of baru) if (!bag.some(y => x.s < y.e - 0.05 && x.e > y.s + 0.05)) bag.push(x); else lewat++;   // bagian manual tetap, saran AI yang menabrak dilewati
-    bag.sort((a, b) => a.s - b.s); kartuAI = d.kartu || []; gambarDaftar();
-    if (!baru.length) return aiTulis(d.alasan || 'AI tidak menemukan bagian yang cocok. Coba kategori lain atau tandai manual.', 'gagal');
+    bag.sort((p, q) => p.s - q.s);
+    if (mode === 'ucap') { tahap(3); bag.forEach((x, i) => { if (x.ai) snapKalimat(i, ucapan, dur || 1e9); }); }
+    tahap(4); kartuAI = d.kartu || []; gambarDaftar(); status('');
+    if (!baru.length) return aiTulis(d.alasan || 'AI tidak menemukan bagian yang cocok. Coba kategori lain atau pakai Clipper Manual.', 'gagal');
     pilihMode(d.saran === 'gabung');
-    aiTulis('✅ Saran AI: ' + (d.saran === 'gabung' ? 'cocok digabung' : 'lebih baik dipisah') + '. ' + d.alasan + ' Ketemu ' + (baru.length - lewat) + ' bagian' + (lewat ? ' (' + lewat + ' dilewati karena menabrak pilihanmu)' : '') + (kartuAI.length ? ' + ' + kartuAI.length + ' kartu info' : '') + '. Sisa Cari otomatis hari ini: ' + d.sisa + '.', 'saran');
+    aiTulis((mode === 'ucap' ? 'Video berisi omongan, dipotong per kalimat. ' : 'Mode visual (tanpa omongan). ') + 'Saran: ' + (d.saran === 'gabung' ? 'gabung' : 'pisah') + '. ' + d.alasan + ' Ketemu ' + (baru.length - lewat) + ' bagian' + (lewat ? ' (' + lewat + ' dilewati karena menabrak pilihanmu)' : '') + (kartuAI.length ? ' + ' + kartuAI.length + ' kartu info' : '') + '. Sisa Cari otomatis hari ini: ' + d.sisa + '.', 'saran');
     getar(GETAR.selesai); c.daftar.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  } catch (er) { aiTulis(er.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : er.message, 'gagal'); getar(GETAR.salah); }
-  finally { clearInterval(jalanT); sibuk(b, false); }
+  } catch (er) { status(''); aiTulis(er.message === 'Failed to fetch' ? 'Koneksi terputus. Cek internet lalu coba lagi.' : er.message, 'gagal'); getar(GETAR.salah); }
+  finally { sibukProses = false; sibuk(b, false); }
 };
-/* rapikan ujung bagian saran AI ke jeda suara terdekat (maks ~3 dtk), supaya kalimat tidak terpotong */
+/* cadangan saat Ambil: geser ke jeda suara atau pergantian adegan (video tanpa omongan) */
 async function jeda2(dari, lama) { logFF = ''; await ff.exec(['-hide_banner', '-ss', '' + dari, '-t', '' + lama, '-i', 'g.mp4', '-vn', '-af', 'silencedetect=n=-30dB:d=0.25', '-f', 'null', '-']).catch(() => {});
   return { mulai: [...logFF.matchAll(/silence_start: (-?[\d.]+)/g)].map(m => dari + Math.max(0, +m[1])), akhir: [...logFF.matchAll(/silence_end: ([\d.]+)/g)].map(m => dari + +m[1]) }; }
-async function rapikanJeda(i) {   // cadangan: geser ke jeda suara (video tanpa omongan)
+async function adegan(dari, lama) { logFF = ''; await ff.exec(['-hide_banner', '-ss', '' + dari, '-t', '' + lama, '-i', 'g.mp4', '-an', '-vf', "scale=160:-2,select='gt(scene,0.3)',showinfo", '-f', 'null', '-']).catch(() => {});
+  return [...logFF.matchAll(/pts_time:([\d.]+)/g)].map(m => dari + +m[1]); }
+async function rapikanVisual(i) {
   const b = bag[i], prev = bag[i - 1], next = bag[i + 1];
-  const e0 = Math.max(b.s + 1, b.e - 1), j = await jeda2(e0, 4), e1 = j.mulai.find(x => x >= b.e - 0.3);
-  if (e1 != null) b.e = +Math.min(e1 + 0.1, next ? next.s - 0.05 : 1e9).toFixed(2);
-  const s0 = Math.max(prev ? prev.e : 0, b.s - 2), k = await jeda2(s0, b.s + 0.3 - s0), s1 = k.akhir.filter(x => x <= b.s + 0.3).pop();
-  if (s1 != null) b.s = +Math.max(s0, s1 - 0.05).toFixed(2);
+  const e0 = Math.max(b.s + 1, b.e - 1), ce = (await adegan(e0, 4)).find(x => x >= b.e - 0.3);
+  if (ce != null) b.e = +Math.min(ce - 0.05, next ? next.s - 0.05 : 1e9).toFixed(2);
+  else { const j = await jeda2(e0, 4), e1 = j.mulai.find(x => x >= b.e - 0.3); if (e1 != null) b.e = +Math.min(e1 + 0.1, next ? next.s - 0.05 : 1e9).toFixed(2); }
+  const s0 = Math.max(prev ? prev.e : 0, b.s - 2), cs = (await adegan(s0, b.s + 0.3 - s0)).filter(x => x <= b.s + 0.3).pop();
+  if (cs != null) b.s = +Math.max(s0, cs + 0.05).toFixed(2);
 }
-/* utama: suara di sekitar tiap bagian diubah jadi tulisan per kata (1 kali kirim), lalu potongan digeser ke awal & akhir kalimat */
 async function rapikanSemua() {
-  const dur = player && player.getDuration ? player.getDuration() : 1e9, jendela = [];
-  bag.forEach((b, i) => { if (b.ai) { const a = Math.max(0, b.s - 3), z = Math.min(dur, b.e + 8); jendela.push({ i, a, z }); } });
-  let kal = null;
+  const dur = player && player.getDuration ? player.getDuration() : 1e9;
+  for (let i = 0; i < bag.length; i++) { const b = bag[i]; if (!b.ai) continue;
+    if (b.mode === 'ucap' && ucapan) snapKalimat(i, ucapan, dur); else { status('Merapikan ke pergantian adegan...', 0.5); await rapikanVisual(i); } }
+}
+/* 9:16 ikuti wajah: deteksi wajah ringan di HP (MediaPipe), 1 kali per detik, bingkai bergeser halus */
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+let detektor = null, srcW = 0, srcH = 0;
+async function siapWajah() {
+  if (detektor) return detektor;
+  const v = await import(MP + '/vision_bundle.mjs'), fs = await v.FilesetResolver.forVisionTasks(MP + '/wasm');
+  detektor = await v.FaceDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'CPU' }, runningMode: 'IMAGE' });
+  return detektor;
+}
+async function jalurWajah(b) {   // hasil: awalan filter crop untuk bagian ini
+  const cw = Math.round(srcH * 9 / 16 / 2) * 2, maxX = srcW - cw, d = +(b.e - b.s).toFixed(2), tengah = Math.round(maxX / 2);
+  let xs = [];
   try {
-    if (!jendela.length) return;
-    status('Mendengarkan ucapan supaya kalimat tidak terpotong...', 0.5);
-    const inp = jendela.flatMap(w => ['-ss', '' + w.a, '-t', (w.z - w.a).toFixed(2), '-i', 'g.mp4']);
-    await jalan([...inp, '-filter_complex', jendela.map((w, k) => '[' + k + ':a]').join('') + 'concat=n=' + jendela.length + ':v=0:a=1[a]', '-map', '[a]', '-ac', '1', '-ar', '16000', '-c:a', 'aac', '-b:a', '32k', 'ucap.m4a']);
-    const data = await ff.readFile('ucap.m4a'), fd = new FormData(); fd.append('file', new Blob([data.buffer], { type: 'audio/mp4' }), 'a.m4a');
-    const r = await fetch(WORKER + '/transkrip', { method: 'POST', headers: { 'X-PIN': pin }, body: fd }), d = await r.json().catch(() => ({ ok: false }));
-    if (d.ok) kal = d.data;
-  } catch (er) { kal = null; }
-  let off = 0;
-  for (const w of jendela) {
-    const b = bag[w.i], prev = bag[w.i - 1], next = bag[w.i + 1], L = w.z - w.a, ke = t => w.a + t - off;
-    const seg = (kal || []).filter(x => x.a >= off - 0.5 && x.a < off + L);
-    const akhir = [], mulai = [];
-    seg.forEach(x => { akhir.push(ke(x.b)); mulai.push(ke(x.a));
-      (x.kata || []).forEach((k, n, arr) => { if (/[.?!…]["')]*$/.test(String(k.w).trim())) { akhir.push(ke(k.b)); if (arr[n + 1]) mulai.push(ke(arr[n + 1].a)); } }); });
-    off += L;
-    if (!seg.length) { await rapikanJeda(w.i); continue; }   // tidak ada omongan: pakai jeda suara
-    const e1 = akhir.filter(t => t >= b.e - 1 && t <= b.e + 8).sort((x, y) => x - y)[0];
-    if (e1 != null) b.e = +Math.min(e1 + 0.25, next ? next.s - 0.05 : 1e9, dur).toFixed(2);
-    const s1 = mulai.filter(t => t <= b.s + 1 && t >= b.s - 3).sort((x, y) => y - x)[0];
-    if (s1 != null) b.s = +Math.max(prev ? prev.e + 0.05 : 0, s1 - 0.15).toFixed(2);
-  }
+    const det = await siapWajah();
+    await jalan(['-ss', '' + b.s, '-t', '' + d, '-i', 'g.mp4', '-an', '-vf', 'fps=1,scale=320:-2', '-q:v', '6', 'w%03d.jpg']);
+    let last = 0.5;
+    for (let k = 1; k <= Math.ceil(d) + 1; k++) {
+      const nm = 'w' + String(k).padStart(3, '0') + '.jpg'; let data; try { data = await ff.readFile(nm); } catch (x) { break; }
+      const bmp = await createImageBitmap(new Blob([data.buffer], { type: 'image/jpeg' })), r = det.detect(bmp).detections || [];
+      if (r.length) { const f = r.map(x => x.boundingBox).sort((p, q) => q.width * q.height - p.width * p.height)[0]; last = (f.originX + f.width / 2) / bmp.width; }
+      bmp.close(); xs.push(last); ff.deleteFile(nm).catch(() => {});
+    }
+  } catch (er) { xs = []; }   // alat wajah gagal dimuat: bingkai di tengah
+  if (!xs.length) return { pre: 'crop=' + cw + ':' + srcH + ':' + tengah + ':0,', akhirX: tengah };
+  const hal = xs.map((_, i) => xs.slice(Math.max(0, i - 1), i + 2).reduce((p, q) => p + q, 0) / xs.slice(Math.max(0, i - 1), i + 2).length);   // dihaluskan supaya tidak goyang
+  const titik = []; hal.forEach((c0, i) => { const x = Math.round(Math.min(maxX, Math.max(0, c0 * srcW - cw / 2))), t = Math.min(d, i + 0.5);
+    if (!titik.length || Math.abs(x - titik[titik.length - 1][1]) > srcW * 0.04 || i === hal.length - 1) titik.push([t, x]); });
+  while (titik.length > 30) titik.splice(1, 1);
+  let ex = '' + titik[titik.length - 1][1];
+  for (let i = titik.length - 2; i >= 0; i--) { const [t0, x0] = titik[i], [t1, x1] = titik[i + 1]; ex = 'if(lt(t,' + t1 + '),' + x0 + '+(' + (x1 - x0) + ')*max(0,t-' + t0 + ')/' + Math.max(0.1, t1 - t0).toFixed(2) + ',' + ex + ')'; }
+  return { pre: "crop=" + cw + ':' + srcH + ":x='" + ex + "':y=0,", akhirX: titik[titik.length - 1][1] };
 }
 /* lama bagian di video hasil (ikut efek), dan kartu info yang jatuh di dalamnya */
 const lamaBag = b => { const d = b.e - b.s; return d * (b.efek === 'ulang' ? 3 : b.efek === 'lambat' ? 2 : 1) + (b.efek === 'freeze' ? 2.5 : b.efek === 'putus' ? 2 : 0); };
@@ -567,28 +619,28 @@ const pasVF = () => 'scale=' + EW + ':' + EH + ':force_original_aspect_ratio=dec
 const ukuranDari = (w, h) => w > h * 1.1 ? [1280, 720] : h > w * 1.1 ? [720, 1280] : [720, 720];
 let urut = 0;
 async function jalan(args) { const kode = await ff.exec(args); if (kode !== 0) throw new Error('Proses video gagal. Coba bagian yang lebih pendek.'); }
-async function klip(hd, s, d, z = 1, lambat = false, fd = false) {
+async function klip(hd, s, d, z = 1, lambat = false, fd = false, pre = '') {
   const out = 'k' + (urut++) + '.mp4', inp = hd ? ['-ss', '' + s, '-t', '' + d, '-i', 'v.mp4', '-ss', '' + s, '-t', '' + d, '-i', 'a.m4a', '-map', '0:v', '-map', '1:a']
     : ['-ss', '' + s, '-t', '' + d, '-i', 'g.mp4', '-map', '0:v', '-map', '0:a'];
   const L = d * (lambat ? 2 : 1), F = 0.25, af = [lambat ? 'atempo=0.5' : '', fd ? 'afade=t=in:d=' + F + ',afade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : 'afade=t=out:st=' + Math.max(0, L - 0.12).toFixed(2) + ':d=0.12'].filter(Boolean).join(',');   // ujung suara dipudarkan sangat cepat supaya tidak putus kasar
-  await jalan([...inp, '-vf', potongVF(z) + (lambat ? ',setpts=2*PTS' : '') + (fd ? ',fade=t=in:d=' + F + ',fade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''), ...(af ? ['-af', af] : []), ...KELUAR, out]);
+  await jalan([...inp, '-vf', pre + potongVF(z) + (lambat ? ',setpts=2*PTS' : '') + (fd ? ',fade=t=in:d=' + F + ',fade=t=out:st=' + (L - F).toFixed(2) + ':d=' + F : ''), ...(af ? ['-af', af] : []), ...KELUAR, out]);
   return out;
 }
-async function diam(gambar, suara, d, zoom) {
+async function diam(gambar, suara, d, zoom, pre = '') {
   const out = 'k' + (urut++) + '.mp4', wav = 's' + urut + '.wav';
   await ff.writeFile(wav, await buatSuara(suara, d));
-  const vf = zoom ? potongVF(1) + ",zoompan=z='min(zoom+0.006,1.5)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=" + W + 'x' + H + ':fps=30' : potongVF(1);
+  const vf = zoom ? pre + potongVF(1) + ",zoompan=z='min(zoom+0.006,1.5)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=" + W + 'x' + H + ':fps=30' : pre + potongVF(1);
   await jalan(['-loop', '1', '-framerate', '30', '-t', '' + d, '-i', gambar, '-i', wav, '-map', '0:v', '-map', '1:a', '-vf', vf, '-t', '' + d, ...KELUAR, out]);
   return out;
 }
 async function buatBagian(b, hd, fd = false) {
-  const d = +(b.e - b.s).toFixed(2), segs = [];
-  if (b.efek === 'ulang') for (const z of [1, 1.2, 1.45]) segs.push(await klip(hd, b.s, d, z));
-  else segs.push(await klip(hd, b.s, d, 1, b.efek === 'lambat', fd && !/freeze|putus/.test(b.efek)));   // pudar halus hanya di bagian tanpa efek tambahan
+  const d = +(b.e - b.s).toFixed(2), segs = [], wj = ikutWajah ? await jalurWajah(b) : { pre: '', akhirX: 0 }, pre = wj.pre;
+  if (b.efek === 'ulang') for (const z of [1, 1.2, 1.45]) segs.push(await klip(hd, b.s, d, z, false, false, pre));
+  else segs.push(await klip(hd, b.s, d, 1, b.efek === 'lambat', fd && !/freeze|putus/.test(b.efek), pre));   // pudar halus hanya di bagian tanpa efek tambahan
   if (b.efek === 'freeze') {
     const png = 'f' + urut + '.png';
     await jalan(['-ss', '' + Math.max(b.s, b.e - 0.08), '-i', hd ? 'v.mp4' : 'g.mp4', '-frames:v', '1', png]);
-    segs.push(await diam(png, b.suara, 2.5, true));
+    segs.push(await diam(png, b.suara, 2.5, true, ikutWajah ? 'crop=' + Math.round(srcH * 9 / 16 / 2) * 2 + ':' + srcH + ':' + wj.akhirX + ':0,' : ''));
   }
   if (b.efek === 'putus') { await ff.writeFile('hitam.png', await gambarHitam()); segs.push(await diam('hitam.png', b.suara, 2, false)); }
   return segs;
@@ -627,8 +679,10 @@ c.btnProses.onclick = async () => {
     const hd = false;    // file dari server sudah berisi gambar + suara (720p)
     await unduh(await tungguOlah(info.kode), 'g.mp4', 'Mengunduh video...', 0.15, 0.5);
     logFF = ''; await ff.exec(['-hide_banner', '-i', 'g.mp4']).catch(() => {});
-    const uk = logFF.match(/Video:.*?\b(\d{3,5})x(\d{3,5})\b/); [W, H] = uk ? ukuranDari(+uk[1], +uk[2]) : [720, 1280];   // hasil ikut rasio video asli
-    $('rasioInfo').textContent = '📐 Rasio: ' + (W > H ? '16:9 mendatar' : W < H ? '9:16 tegak' : '1:1 kotak') + ' · hasil ikut sumber, gambar penuh';
+    const uk = logFF.match(/Video:.*?\b(\d{3,5})x(\d{3,5})\b/); [srcW, srcH] = uk ? [+uk[1], +uk[2]] : [720, 1280]; [W, H] = ukuranDari(srcW, srcH);   // hasil ikut rasio video asli
+    ikutWajah = clipAI && aiBentuk === 'wajah' && srcW > srcH * 1.1; if (ikutWajah) { W = 720; H = 1280; }   // pilihan 9:16 ikuti wajah (khusus video mendatar)
+    $('rasioInfo').textContent = 'Rasio: ' + (ikutWajah ? '9:16 tegak, bingkai mengikuti wajah' : (W > H ? '16:9 mendatar' : W < H ? '9:16 tegak' : '1:1 kotak') + ' · hasil ikut sumber, gambar penuh');
+    if (ikutWajah) status('Menyiapkan pendeteksi wajah...', 0.5);
     if (bag.some(b => b.ai)) { await rapikanSemua(); gambarDaftar(); }
     const dasar = (info.judul.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 30) || 'klip'), semua = [], berkas = [];
     const urutan = gabung ? bag.map((b, i) => [b, i]).sort((x, y) => ((x[0].u ?? 99) - (y[0].u ?? 99)) || x[1] - y[1]).map(x => x[0]) : bag;   // gabung: ikut urutan saran AI (paling kuat di akhir)
@@ -1068,7 +1122,7 @@ function panelWm() {
   e.panel.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const i = +b.dataset.k; if (i && confirmHapusKunci(i)) return; lompat(S.wm.kunci[i].t).then(panelWm); });
 }
 /* ---------- kartu info (muncul bergerak di layar) ---------- */
-const JENIS = { banding: ['⚖ Perbandingan', 'Rp16.000 | = | $1'], angka: ['🔢 Angka naik', '1.000.000 | penonton'], poin: ['📋 Daftar poin', 'Judul | poin 1 | poin 2'], kata: ['💥 Kata meletup', 'WOW'] };
+const JENIS = { banding: ['Perbandingan', 'Rp16.000 | = | $1'], angka: ['Angka naik', '1.000.000 | penonton'], poin: ['Daftar poin', 'Judul | poin 1 | poin 2'], kata: ['Kata meletup', 'WOW'] };
 let jenisBaru = 'banding';
 function kotakBulat(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function hurufPas(ctx, teks, berat, ukuran, maks) { let u = ukuran; do { ctx.font = berat + ' ' + u + 'px ' + FONT; } while (ctx.measureText(teks).width > maks && (u -= 2) > 14); }
@@ -1099,8 +1153,8 @@ function gambarKartu(ctx, k, t) {
 function panelInfo() {
   P('<h3>Kartu info</h3><div class="chips">' + Object.entries(JENIS).map(([k, [n]]) => '<button class="chip2' + (k === jenisBaru ? ' on' : '') + '" data-j="' + k + '">' + n + '</button>').join('') + '</div>' +
     '<button class="btn ghost small" id="kTambah"><span>+ Kartu di detik ' + fmt1(gWaktu) + '</span></button>' +
-    '<div class="daftar2" id="kList">' + (S.kartu.length ? S.kartu.map((k, i) => '<div class="sub-r kartu-r"><span>' + JENIS[k.jenis][0].split(' ')[0] + ' ' + fmt1(k.a) + '</span><input class="isian s" data-i="' + i + '" value="' + esc(k.isi.join(' | ')) + '" maxlength="100" aria-label="Isi kartu ' + (i + 1) + '"><button class="hapus" data-h="' + i + '" aria-label="Hapus kartu ' + (i + 1) + '">' + IK('i-x') + '</button></div>').join('') : '<p class="muted kecil">Belum ada kartu. Kartu dari Cari otomatis muncul di sini.</p>') + '</div>' +
-    '<p class="muted kecil">Pisahkan isi dengan tanda | . Ketuk jam untuk lompat ke kartu. ⚠ Angka dari AI (mis. kurs) bisa salah atau sudah lama, cek dulu.</p>');
+    '<div class="daftar2" id="kList">' + (S.kartu.length ? S.kartu.map((k, i) => '<div class="sub-r kartu-r"><span>' + fmt1(k.a) + '</span><input class="isian s" data-i="' + i + '" value="' + esc(k.isi.join(' | ')) + '" maxlength="100" aria-label="Isi kartu ' + (i + 1) + '"><button class="hapus" data-h="' + i + '" aria-label="Hapus kartu ' + (i + 1) + '">' + IK('i-x') + '</button></div>').join('') : '<p class="muted kecil">Belum ada kartu. Kartu dari Cari otomatis muncul di sini.</p>') + '</div>' +
+    '<p class="muted kecil">Pisahkan isi dengan tanda | . Ketuk jam untuk lompat ke kartu. Angka dari AI (mis. kurs) bisa salah atau sudah lama, cek dulu.</p>');
   e.panel.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { jenisBaru = b.dataset.j; panelInfo(); });
   $('kTambah').onclick = () => { if (!S.klip.length) return pesan('Tambah video dulu.'); const a = +gWaktu.toFixed(2); S.kartu.push({ u: nid++, a, b: +Math.min(total(), a + 2.5).toFixed(2), jenis: jenisBaru, isi: JENIS[jenisBaru][1].split(' | ') }); S.kartu.sort((x, y) => x.a - y.a); getar(15); panelInfo(); segarE(); };
   $('kList').oninput = ev => { const i = ev.target.dataset.i; if (i != null) { S.kartu[+i].isi = ev.target.value.split('|').map(x => x.trim()).filter(Boolean).slice(0, 4); if (!S.kartu[+i].isi.length) S.kartu[+i].isi = [' ']; segarE(); } };
